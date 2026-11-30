@@ -8,7 +8,7 @@ Cleaned up right click unit menu and it should now properly add Ignore/Note opti
 
 When you get placed into a group with an ignored person, the source of the person is now listed alongside their name in the warning dialog.  In other words if they are on your ignore list it will say so, or if they are ignored through a guild ignore it will tell you the guild name.  I had difficulty getting help to test this so please let me know if it is not working!
 
-Update the [nonlatin] tag to expand on what it filters: Chinese/Japanese/Korean/Cyrillic/Greek/Arabic/Hebrew/Thai/Indic.  Previously it was only filtering Chinese/Japanese/Korean.
+Update the [nonlatin] tag to expand on what it filters: Chinese/Japanese/Korean/Cyrillic/Greek/Arabic/Hebrew/Thai/Indic.  Previously it was only filtering Chinese/Japanese/Korean.  Credit to mks-mud for the suggestion/Cyrillic filter.
 
 Added new default chat filter for Portal/Summoning buying/selling and removed the default filter for community recruitment
 
