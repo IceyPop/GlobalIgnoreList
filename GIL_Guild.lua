@@ -1324,7 +1324,7 @@ function M.GIL_BuildGuildTab (MainFrame)
 	shareButton:SetText(L["BUT_12"])
 	shareButton:SetPoint("BOTTOMLEFT", -1, -24)
 
-	scanButton = CreateFrame("Button", "GILFrameGuildScan", ListFrame, "")
+	scanButton = CreateFrame("Button", "GILFrameGuildScan", ListFrame, "UIPanelButtonTemplate")
 	scanButton:SetSize(140, 22)
 	scanButton:SetText(L["GUILD_37"])
 	scanButton:SetPoint("LEFT", shareButton, "RIGHT", 4, 0)

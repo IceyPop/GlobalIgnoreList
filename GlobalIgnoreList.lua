@@ -850,7 +850,7 @@ local function ApplicationStartup(self)
 	filterDefID[#filterDefID + 1]     = "GIL0012"
 	
 	filterDefDesc[#filterDefDesc + 1]     = "Filter Portal/Summon Trading"
-	filterDefFilter[#filterDefFilter + 1] = "([word=WTS] or [contains=sell] or [word=WTB] or [contains=tip] or [contains=porting]) and ([contains=summon] or [contains=port])"
+	filterDefFilter[#filterDefFilter + 1] = "([word=WTS] or [contains=sell] or [word=WTB] or [contains=tip] or [contains=porting] or [contains=offer]) and ([contains=summon] or [contains=port])"
 	filterDefActive[#filterDefActive + 1] = false
 	filterDefID[#filterDefID + 1]     = "GIL0015"
 
