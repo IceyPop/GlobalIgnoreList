@@ -915,7 +915,6 @@ function M.BlockScrollPlayerClick(self, button, entry)
 				GlobalIgnoreDB.filterBlockedLast[Tab2BlockFilter] = 0
 				M.GILUpdateBlockHistory(Tab2BlockFilter)
 			end)
-		root:CreateDivider()
 		root:CreateButton(L["RCM_11"],
 			function()
 				FilterScrollSelect = Tab2BlockFilter
