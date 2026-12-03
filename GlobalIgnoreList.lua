@@ -1202,6 +1202,7 @@ local function EventHandler (self, event, sender, ...)
 				local nameList = ""
 				
 				for count = 1, #groupWarning do
+					nameList = nameList .. "\n" .. groupWarning[count] .. " (" .. groupSource[count] .. ")"
 				end
 				
 				M.ShowMsg(format(L["CHAT_1"], #groupWarning, nameList))
