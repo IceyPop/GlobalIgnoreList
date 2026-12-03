@@ -1,5 +1,9 @@
 => VERSION HISTORY
 
+=> 12.1.7.7
+
+Made a typo that caused a crash when a guild ignore was joining your group and a warning was generated.
+
 => 12.1.7.6
 
 The "Scan for members" button in the Guild Ignore tab now goes on "cooldown" for 5 seconds similar to a WoW spell when activated.  Blizzard currently restricts how much the scans can be done (and they cannot be automated) which is why this button exists at all.
