@@ -2779,7 +2779,8 @@ end
 local function isFriendsFrame()
 	local toc, toc, toc, toc = GetBuildInfo()
 
-	if (V.wowIsRetail == true and toc > 120105) or V.wowIsForever == true then
+	--if (V.wowIsRetail == true and toc > 120105) or V.wowIsForever == true then
+	if V.wowIsForever == true then
 		return false
 	end
 	
