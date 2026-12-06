@@ -2057,6 +2057,7 @@ local function chatMessageFilter (self, event, message, from, t1, t2, t3, t4, t5
 					event == "CHAT_MSG_INSTANCE_CHAT" or
 					event == "CHAT_MSG_INSTANCE_CHAT_LEADER" or
 					event == "CHAT_MSG_PARTY" or
+					event == "CHAT_MSG_PARTY_LEADER" or
 					event == "CHAT_MSG_RAID" or 
 					event == "CHAT_MSG_RAID_LEADER" or
 					event == "CHAT_MSG_RAID_WARNING"					
@@ -2167,6 +2168,7 @@ local chatEvents = (
 		"CHAT_MSG_MONSTER_YELL",
 		"CHAT_MSG_OFFICER",
 		"CHAT_MSG_PARTY",
+		"CHAT_MSG_PARTY_LEADER",
 		"CHAT_MSG_RAID",
 		"CHAT_MSG_RAID_LEADER",
 		"CHAT_MSG_RAID_WARNING",

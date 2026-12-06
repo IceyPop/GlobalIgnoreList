@@ -1,5 +1,11 @@
 => VERSION HISTORY
 
+=> 12.1.7.8
+
+Looks like Blizzard didn't go live with the replaced social UI that Forever has in their 12.1.7 release (and that the 12.1.7 PTR had).  This caused the UI opening with the friends list to fail in retail (again).
+
+Added the missing "party leader" filtering, GIL was not properly filtering this type of message.
+
 => 12.1.7.7
 
 Made a typo that caused a crash when a guild ignore was joining your group and a warning was generated.
