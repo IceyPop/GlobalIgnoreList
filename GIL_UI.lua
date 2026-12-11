@@ -2857,28 +2857,40 @@ end
 -- HOOK INTO CHAT LINKS --
 --------------------------
 
-Blizzard_ChatEdit_InsertLink = ChatEdit_InsertLink
+-- Shift-clicking a link while one of GIL's edit fields has focus puts the link in that field.
+-- Current clients call ChatFrameUtil.InsertLink; ChatEdit_InsertLink is only a deprecated alias
+-- that Blizzard's own code no longer calls. Both return false when no chat edit box is open, so a
+-- secure post-hook can fill GIL's field without replacing Blizzard's function (no taint).
 
-function ChatEdit_InsertLink (text)
+local lastLinkText, lastLinkTime
 
-	if text and GILFrame2EditLinkField and GILFrame2EditLinkField:HasFocus() then
+local function GILInsertLink(text)
+
+	if not text then return end
+
+	-- One click can reach both hooks on clients where one function calls the other
+	local now = GetTime()
+	if text == lastLinkText and now == lastLinkTime then return end
+	lastLinkText, lastLinkTime = text, now
+
+	if GILFrame2EditLinkField and GILFrame2EditLinkField:HasFocus() then
 		GILFrame2EditLinkField:SetText(text)
 		GILFrame2EditLinkField:Show()
-		
-		return true	
-	elseif text and GILFrame2EditFilterField and GILFrame2EditFilterField.EditBox:HasFocus() then
+	elseif GILFrame2EditFilterField and GILFrame2EditFilterField.EditBox:HasFocus() then
 		GILFrame2EditFilterField.EditBox:Insert(convertLink(text))
 		GILFrame2EditFilterField.EditBox:Show()
-		
-		return true
-	elseif text and GILFrame2EditTestField and GILFrame2EditTestField.EditBox:HasFocus() then
+	elseif GILFrame2EditTestField and GILFrame2EditTestField.EditBox:HasFocus() then
 		GILFrame2EditTestField.EditBox:Insert(text)
 		GILFrame2EditTestField.EditBox:Show()
-		
-		return true
-	else	
-		return Blizzard_ChatEdit_InsertLink(text)
 	end
+end
+
+if ChatFrameUtil and type(ChatFrameUtil.InsertLink) == "function" then
+	hooksecurefunc(ChatFrameUtil, "InsertLink", GILInsertLink)
+end
+
+if type(ChatEdit_InsertLink) == "function" then
+	hooksecurefunc("ChatEdit_InsertLink", GILInsertLink)
 end
 
 ---------------------
