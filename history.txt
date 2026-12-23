@@ -1,5 +1,41 @@
 => VERSION HISTORY
 
+=> 12.1.7.9
+
+Unified the code across all current WoW versions!  This means the old ERA people finally get all the bells and whistles that have been added over the years too, and I have added a ton of new quality of life things to this release!
+
+Fixed an issue that could cause ignored player chat to come through instance/raid/battleground chats.  This is very difficult for me to test so please be patient and report the issue if it still happens.
+
+Fixed an issue with chat links not working in the filter editor anymore (thanks to boktai1000 for reporting)
+
+Added new option when right clicking chat to "Send to filter test box" which will send that line of chat to your open chat filter test box for testing.  This preserves links and allows for testing of exact chat that you want to filter.
+
+Added new filter tag called [enchant] to filter any or [enchant=ID] to filter specific enchant links
+
+Added a "Duplicate filter" in the right click menu of the chat filter list which allows to quickly create a duplicate of the select filter. This is handy when you want to create copies of the same filter that apply to specific channels that you want to be able to switch on and off independently. 
+
+Added new option to show player note "warnings" when grouping.  This feature is off by default as it could be overwhelming.
+
+Updated default filters for anal spamming, trade skill and portal spamming to better handle Forever trends
+
+Reworked the LFG tool integration to better show players on guild and player ignore along with player notes while you're browsing groups.  In Forever its not easy to add to the right click menu safely so instead of right clicking, there is now a "Global Ignore" button in the UI.  Selecting a group and then clicking that button brings up a list of options to ignore leader, makes notes, etc.
+
+Added a new "Add note" to the right click/GI button in the LFG tool.  This allows you to add a player note for a party leader from the LFG tool.
+
+Added a new option to the player notes system "Ignore groups created by this person".  If you want to prevent seeing groups from a particular person but you don't want to put them on ignore, you can now create a player note and set this checkbox.
+
+Added a new "Add note as spammer" to the right click/GI button in the LFG tool.  Selecting this will automatically create a player note with the ignore groups set and a default comment saying they are an LFG spammer/seller and then refresh the group data.  This means you can remove all groups created by a particular person permanently with a single click within the LFG tool.
+
+Added a new "Standing" field for the player notes where you can set from "Poor up through Friend"
+
+Added a filter button in the player notes where you can filter your view by various fields
+
+Added a basic API for other addons that may want to be able to look up player notes, ignore status, etc.
+
+NOTE ON LFG TOOL FILTERING:
+
+There was a feature being worked on for this release that allowed filters to be used for filtering LFG group listings (i.e. "[contains=wts] could be used to filter all LFG groups out that match WTS in their description).  Unfortunately I cannot release this because Blizzard has decided to make the group descriptions hidden from add-ons rendering a feature like this impossible to implement.  I've asked them to change this but I would not expect anything to change as this seems very intentional.  Instead a feature allowing one-click removal of groups with all future groups created by that person being removed automatically was created which may be the closest we can get for now.
+
 => 12.1.7.8
 
 Looks like Blizzard didn't go live with the replaced social UI that Forever has in their 12.1.7 release (and that the 12.1.7 PTR had).  This caused the UI opening with the friends list to fail in retail (again).

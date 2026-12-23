@@ -283,9 +283,9 @@ function M.GIL_ShowDialog(spec, ...)
 	return f
 end
 
------------------------
--- CONTEXT MENU      --
------------------------
+------------------
+-- CONTEXT MENU --
+------------------
 
 local menuFrame   = nil
 local menuCatcher = nil
@@ -584,6 +584,35 @@ local function ButtonFilterRemove()
 	M.GIL_ShowFilterRemove()
 end
 
+local function ButtonFilterDuplicate()
+
+	local src = FilterScrollSelect
+
+	if src <= 0 or not GlobalIgnoreDB.filterList[src] then
+		return
+	end
+
+	local idx = #GlobalIgnoreDB.filterList + 1
+
+	GlobalIgnoreDB.filterList[idx]			= GlobalIgnoreDB.filterList[src]
+	GlobalIgnoreDB.filterDesc[idx]			= format(L["RCM_19"], GlobalIgnoreDB.filterDesc[src])
+	GlobalIgnoreDB.filterCount[idx]			= 0
+	GlobalIgnoreDB.filterActive[idx]		= false
+	GlobalIgnoreDB.filterID[idx]			= ""
+	GlobalIgnoreDB.filterBlocked[idx]		= {}
+	GlobalIgnoreDB.filterBlockedLast[idx]	= 0
+
+	FilterScrollSelect = idx
+
+	local bar = _G[FilterScrollFrame:GetName() .. "ScrollBar"]
+
+	M.FilterListDrawUpdate(FilterScrollFrame)
+
+	if bar then
+		bar:SetValue(math.max(0, (idx - BUTTON_TOTAL) * BUTTON_HEIGHT))
+	end
+end
+
 local function ButtonIgnoreRemove()
 	
 	if IgnoreScrollSelect <= 0 then
@@ -725,7 +754,7 @@ local function CreateFilterButtons()
 end
 
 local function RemoveBlockEntry (filterNum, entry)
-	-- adjust "latest" if the removal would shift it
+
 	local filterBlockedLast = GlobalIgnoreDB.filterBlockedLast[filterNum]
 	
 	if entry <= filterBlockedLast then
@@ -742,8 +771,9 @@ local function RemoveBlockEntriesByPlayer (filterNum, name)
 	if GlobalIgnoreDB.filterBlocked[filterNum] then
 		for index = #GlobalIgnoreDB.filterBlocked[filterNum], 1, -1 do
 			if GlobalIgnoreDB.filterBlocked[filterNum][index].s == name then
-				-- adjust "latest" if the removal would shift it
+
 				local filterBlockedLast = GlobalIgnoreDB.filterBlockedLast[filterNum]
+
 				if index <= filterBlockedLast then
 					GlobalIgnoreDB.filterBlockedLast[filterNum] = filterBlockedLast - 1
 				end
@@ -758,6 +788,7 @@ end
 
 local function UpdateBlockButton(idx, count, winSize)
 	-- Fields: m=message, s=source, t=timestamp, c=channelnum, n=channelname, i=filternum
+	
 	local text		= GlobalIgnoreDB.filterBlocked[Tab2BlockFilter][count].m
 	local player	= GlobalIgnoreDB.filterBlocked[Tab2BlockFilter][count].s
 	local tstamp	= GlobalIgnoreDB.filterBlocked[Tab2BlockFilter][count].t
@@ -915,6 +946,7 @@ function M.BlockScrollPlayerClick(self, button, entry)
 				GlobalIgnoreDB.filterBlockedLast[Tab2BlockFilter] = 0
 				M.GILUpdateBlockHistory(Tab2BlockFilter)
 			end)
+		root:CreateDivider()
 		root:CreateButton(L["RCM_11"],
 			function()
 				FilterScrollSelect = Tab2BlockFilter
@@ -975,6 +1007,11 @@ function M.FilterScrollClick(self, button, down)
 				root:CreateButton(L["RCM_12"],
 					function()
 						ButtonFilterRemove()
+					end
+				)
+				root:CreateButton(L["RCM_18"],
+					function()
+						ButtonFilterDuplicate()
 					end
 				)
 				root:CreateButton(L["RCM_16"],
@@ -1581,11 +1618,12 @@ local function GILApplySavedPosition (f)
 	if pos and tonumber(pos.x) and tonumber(pos.y) then
 		local scale = GILFrameScale(f)
 		local w, h  = f:GetWidth() * scale, f:GetHeight() * scale
+
+		-- If saved coordinates are off the current screen, reset back to the default
 		
 		if GILRectFits(pos.x - w / 2, pos.y - h / 2, w, h) then
 			f:SetPoint("CENTER", UIParent, "BOTTOMLEFT", pos.x / scale, pos.y / scale)
 		else
-			-- saved spot is off the current screen: back to the default
 			GlobalIgnoreDB.framePos = nil
 			GILCenterFrame(f)
 		end
@@ -2647,8 +2685,15 @@ local function CreateUIFrames()
 	Button:SetScript("OnShow",  function(self) self:SetChecked(GlobalIgnoreDB.useLFGHacks == true) end)
 	Button:SetScript("OnClick" ,function(self) GlobalIgnoreDB.useLFGHacks = (self:GetChecked() or false) end) 
 	
-	Button = CreateFrame("CheckButton", "GILFrame3Minimap", Tab3Frame.Slate, "UICheckButtonTemplate")	
+	Button = CreateFrame("CheckButton", "GILFrame3LFGIgnored", Tab3Frame.Slate, "UICheckButtonTemplate")	
 	Button:SetPoint("TOPLEFT", GILFrame3HackLFG, "BOTTOMLEFT", 0, 4)
+	_G[Button:GetName().."Text"]:SetText(L["OPT_31"])
+	_G[Button:GetName().."Text"]:SetFontObject("GameFontHighlight")
+	Button:SetScript("OnShow",  function(self) self:SetChecked(GlobalIgnoreDB.lfgHideIgnored == true) end)
+	Button:SetScript("OnClick" ,function(self) GlobalIgnoreDB.lfgHideIgnored = (self:GetChecked() or false) end)
+
+	Button = CreateFrame("CheckButton", "GILFrame3Minimap", Tab3Frame.Slate, "UICheckButtonTemplate")	
+	Button:SetPoint("TOPLEFT", GILFrame3LFGIgnored, "BOTTOMLEFT", 0, 4)
 	_G[Button:GetName().."Text"]:SetText(L["OPT_29"])
 	_G[Button:GetName().."Text"]:SetFontObject("GameFontHighlight")
 	Button:SetScript("OnShow",  function(self) self:SetChecked(GlobalIgnoreDB.minimapHide ~= true) end)
@@ -2736,11 +2781,18 @@ local function CreateUIFrames()
 		end
 	)
 
+	Button = CreateFrame("CheckButton", "GILFrame3NoteGroupWarn", Tab3Frame.Slate, "UICheckButtonTemplate")	
+	Button:SetPoint("TOPLEFT", GILFrame3KoSSoundText, "BOTTOMLEFT", -6, -4)
+	_G[Button:GetName().."Text"]:SetText(L["OPT_30"])
+	_G[Button:GetName().."Text"]:SetFontObject("GameFontHighlight")
+	Button:SetScript("OnShow",  function(self) self:SetChecked(GlobalIgnoreDB.noteGroupWarn == true) end)
+	Button:SetScript("OnClick" ,function(self) GlobalIgnoreDB.noteGroupWarn = (self:GetChecked() or false) end) 
+
 	-- Guild Ignore options
 	
 	Text = Tab3Frame.Slate:CreateFontString("FontString", "OVERLAY", "GameFontNormalLarge")
 	Text:SetWidth(200)
-	Text:SetPoint("TOPLEFT", GILFrame3KoSSoundText, "BOTTOMLEFT", -18, -24)
+	Text:SetPoint("TOPLEFT", GILFrame3NoteGroupWarn, "BOTTOMLEFT", -12, -20)
 	Text:SetJustifyH("LEFT");
 	Text:SetText(L["GUILD_46"])
 	
@@ -2757,11 +2809,6 @@ local function CreateUIFrames()
 	_G[Button:GetName().."Text"]:SetFontObject("GameFontHighlight")
 	Button:SetScript("OnShow",  function(self) self:SetChecked(GlobalIgnoreDB.guildIgnoreMsg ~= false) end)
 	Button:SetScript("OnClick" ,function(self) GlobalIgnoreDB.guildIgnoreMsg = (self:GetChecked() or false) end) 
-
-
-	----------
-	-- SHOW --
-	----------
 	
 	if M.GIL_BuildNotesTab then M.GIL_BuildNotesTab(MainFrame) end
 	if M.GIL_BuildGuildTab then M.GIL_BuildGuildTab(MainFrame) end
@@ -2857,9 +2904,7 @@ end
 -- HOOK INTO CHAT LINKS --
 --------------------------
 
-Blizzard_ChatEdit_InsertLink = ChatEdit_InsertLink
-
-function ChatEdit_InsertLink (text)
+local function GILInsertLink (text)
 
 	if text and GILFrame2EditLinkField and GILFrame2EditLinkField:HasFocus() then
 		GILFrame2EditLinkField:SetText(text)
@@ -2876,9 +2921,42 @@ function ChatEdit_InsertLink (text)
 		GILFrame2EditTestField.EditBox:Show()
 		
 		return true
-	else	
-		return Blizzard_ChatEdit_InsertLink(text)
 	end
+
+	return false
+end
+
+Blizzard_ChatEdit_InsertLink = ChatEdit_InsertLink
+
+function ChatEdit_InsertLink (text)
+
+	if GILInsertLink(text) then return true end
+
+	return Blizzard_ChatEdit_InsertLink(text)
+end
+
+-- Newer clients call ChatFrameUtil.InsertLink directly instead of the global above
+
+if ChatFrameUtil and type(ChatFrameUtil.InsertLink) == "function" then
+	local Blizzard_InsertLink = ChatFrameUtil.InsertLink
+
+	ChatFrameUtil.InsertLink = function (text, ...)
+
+		if GILInsertLink(text) then return true end
+
+		return Blizzard_InsertLink(text, ...)
+	end
+end
+
+-- Puts text straight into the filter test box (the clipboard can't carry link codes), false if the editor is closed
+
+function M.GIL_SetFilterTest (text)
+
+	if not (Tab2FrameEdit and Tab2FrameEdit:IsShown() and GILFrame2EditTestField) then return false end
+
+	GILFrame2EditTestField.EditBox:SetText(text)
+
+	return true
 end
 
 ---------------------
@@ -3034,7 +3112,6 @@ function M.GIL_CreateMinimapButton()
 	end
 end
 
--- used by the Options checkbox; also keeps the checkbox in step when /gi minimap is typed
 function M.GIL_SetMinimapShown(show)
 	M.GIL_CreateMinimapButton()
 	

@@ -1,8 +1,10 @@
 local addonName, addon = ...
-local L = addon.L		-- get a reference to localization entries
+
 addon.V = {}
-local V = addon.V		-- use this array to share variables between addon files
 addon.M = {}
+
+local L = addon.L		-- get a reference to localization entries
+local V = addon.V		-- use this array to share variables between addon files
 local M = addon.M		-- use this to share methods between addon files
 
 ----------------------
@@ -413,6 +415,8 @@ function M.addServer (name)
 	local index = string.find(name, "-", 1, true)
 
 	if V.wowIsForever == true then
+		-- In forever we use the region for server always, so strip anything passed
+		
 		if index ~= nil then
 			name = string.sub(name, 1, index - 1)
 		end
@@ -473,6 +477,7 @@ V.wowLevelCap		= 60
 -- Color Cyan: ff69CCF0
 
 -- Set wow version information
+-- /dump (select(4, GetBuildInfo()))
 
 local toc, toc, toc, toc = GetBuildInfo()
 
@@ -523,8 +528,7 @@ elseif (toc >= 120000 and toc < 129999) then
 end
 
 V.wowIsClassic	= (V.wowIsRetail == false and V.wowIsForever == false)
-
--- Set the server name, caluclated for Forever with region
+V.lfgToolType	= (V.wowIsRetail or V.wowIsMOP) and "list" or "browse"
 
 if V.wowIsForever == true then
 	local region = GetCurrentRegionName and GetCurrentRegionName()

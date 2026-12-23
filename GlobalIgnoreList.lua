@@ -23,10 +23,11 @@ local STARTUP_DELAY		= 10 -- Seconds after login before the first sync
 local gotEntering		= false
 local safeToLoad		= false
 local doLoginIgnore		= true
+local quietUntil			= 0
 local faction			  = nil
 local maxIgnoreSize		= 50
 local maxSyncTries		= 3
-local maxHistorySize	= 250
+local maxHistorySize	= 1000
 local maxFilterBlocked	= 50
 local firstClear		= false
 local firstPrune		= false
@@ -45,6 +46,7 @@ local gotGroup          = IsInGroup()
 local partyNameUI		= ""
 local groupWarning      = {}
 local groupSource		= {}
+local groupNotes		= {}
 local MSG_LOGOFF		= ERR_FRIEND_OFFLINE_S:gsub("%%s", ".+")
 local MSG_LOGON			= ERR_FRIEND_ONLINE_SS:gsub("|Hplayer:%%s|h%[%%s%]|h", "|Hplayer:.+|h%%[.+%%]|h")
 local filterLoginMsgs   = true
@@ -182,6 +184,8 @@ local function RemoveFromList (index)
 		table.remove(GlobalIgnoreDB.expList, index)
 		table.remove(GlobalIgnoreDB.typeList, index)
 		table.remove(GlobalIgnoreDB.syncInfo, index)
+
+		M.GIL_LFG_Refresh()
 	end
 end	
 
@@ -195,8 +199,8 @@ local function AddToBlockHistory (filterNum, message, chNumber, chName, from)
 		GlobalIgnoreDB.filterBlockedLast[filterNum] = 1
 	end
 	
-	local timestamp = date("%Y.%m.%d %H:%M:%S", GetServerTime()) -- YYYY.MM.DD HH:MM:SS
-
+	local timestamp = date("%Y.%m.%d %H:%M:%S", GetServerTime())
+	
 	GlobalIgnoreDB.filterBlocked[filterNum][GlobalIgnoreDB.filterBlockedLast[filterNum]] = {
 		m = message,
 		c = chNumber,
@@ -222,8 +226,7 @@ function M.RemoveChatFilter (index)
 end
 
 local function getSyncValue (index)
-	-- value, index of syncInfo data
-		
+	
 	local s = ""
 	local p = ""
 	local v = 0
@@ -338,6 +341,19 @@ function M.hasGroupWarning (name)
 	
 	for count = 1, #groupWarning do
 		if groupWarning[count] == name then
+			return count
+		end
+	end
+
+	return 0
+end
+
+function M.hasGroupNote (name)
+
+	if not name then return 0 end
+
+	for count = 1, #groupNotes do
+		if groupNotes[count].name == name then
 			return count
 		end
 	end
@@ -559,7 +575,7 @@ function M.SyncIgnoreList (silent)
 		silent = false
 	end
 	
-	-- Temporarily force silence in Forever because Blizzard ignore list is resetting every login (at least for me)
+	-- Temporarily force silence in Forever because Blizzard ignore list is resetting every login (bug)
 	
 	if V.wowIsForever == true then
 		silent = true
@@ -704,7 +720,7 @@ function M.SyncIgnoreList (silent)
 		M.debugMsg("Moving characters from GIL to Ignore")
 
 		-- Pass 1: Add entries that have not repeatedly failed to reach the Blizzard list
-		-- Pass 2: Retry the failed (3+ fails ie mistype name maybe?) only when slots are still free
+		-- Pass 2: Retry the failed entries (3+ fails ie mistype or name change) only when slots are still free
 	
 		for pass = 1, 2 do
 			for key,value in pairs(GlobalIgnoreDB.ignoreList) do
@@ -753,6 +769,82 @@ function M.SyncIgnoreList (silent)
 
 	V.GIL_InSync = false
 	V.GIL_SyncOK = true
+end
+
+local function EnsureGroupBlizzardIgnores (ignored, inGroup)
+
+	if V.GIL_InSync == true or #ignored == 0 then return end
+
+	local total   = C_FriendList.GetNumIgnores()
+	local removed = {}
+	local mine    = {}
+
+	V.GIL_InSync = true
+	quietUntil   = GetTime() + 5
+
+	for _, name in ipairs(ignored) do
+		mine[name] = true
+	end
+
+	for _, name in ipairs(ignored) do
+		if name ~= V.playerName and hasIgnored(name) == 0 then
+			local ok = true
+
+			if total >= maxIgnoreSize then
+				local victim = nil
+				local oldest = 0
+
+				for count = 1, C_FriendList.GetNumIgnores() do
+					local bname = M.Proper(M.addServer(C_FriendList.GetIgnoreName(count) or ""))
+					local gidx  = M.hasGlobalIgnored(bname)
+
+					if gidx > 0 and not inGroup[bname] and not mine[bname] and not removed[bname] and (victim == nil or gidx < oldest) then
+						victim = bname
+						oldest = gidx
+					end
+				end
+
+				if victim then
+					removed[victim] = true
+					BlizzardDelIgnore((V.wowIsForever == true) and M.removeServer(victim) or victim)
+					total = total - 1
+				else
+					ok = false
+				end
+			end
+
+			if ok then
+				BlizzardAddIgnore((V.wowIsForever == true) and M.removeServer(name) or name)
+				total = total + 1
+			end
+		end
+	end
+
+	V.GIL_InSync = false
+end
+
+local function ScanGroupBlizzardIgnores ()
+
+	if not IsInGroup() then return end
+
+	local prefix  = IsInRaid() and "raid" or "party"
+	local inGroup = {}
+	local ignored = {}
+
+	for count = 1, GetNumGroupMembers() do
+		local name = (V.wowIsForever == true) and M.GetUnitFullName(prefix..count) or GetUnitName(prefix..count, true)
+
+		if name then
+			name = M.Proper(M.addServer(name))
+			inGroup[name] = true
+
+			if M.hasGlobalIgnored(name) > 0 then
+				ignored[#ignored + 1] = name
+			end
+		end
+	end
+
+	EnsureGroupBlizzardIgnores(ignored, inGroup)
 end
 
 function M.PruneIgnoreList (days, doit)
@@ -804,7 +896,7 @@ local function ApplicationStartup(self)
 	-- Set filter defaults
 	
 	filterDefDesc[#filterDefDesc + 1]     = "Filter \"Anal\" Spammers"
-	filterDefFilter[#filterDefFilter + 1] = "([word=anal] or [contains=analan]) and ([link] or [words=2])"
+	filterDefFilter[#filterDefFilter + 1] = "([word=anal] or [contains=analan]) and ([link] or [words=2] or [contains=rank])"
 	filterDefActive[#filterDefActive + 1] = true
 	filterDefID[#filterDefID + 1]     = "GIL0001"
 
@@ -819,7 +911,7 @@ local function ApplicationStartup(self)
 	filterDefID[#filterDefID + 1]     = "GIL0003"
 
 	filterDefDesc[#filterDefDesc + 1]     = "Filter Tradeskill Sellers"
-	filterDefFilter[#filterDefFilter + 1] = "([contains=LFW] or [word=trade] or [contains=order] or [contains=tip] or [contains=%] or [contains=max] or [word=free] or [contains=craft] or [word=mats] or [contains=pay]) and ([trade] or [item])"
+	filterDefFilter[#filterDefFilter + 1] = "([contains=LFW] or [contains=WTS] or [word=trade] or [contains=order] or [contains=tip] or [contains=%] or [contains=max] or [word=free] or [contains=craft] or [word=mats] or [contains=pay]) and ([trade] or [item] or [enchant] or [spell] or [contains=lock])"
 	filterDefActive[#filterDefActive + 1] = false
 	filterDefID[#filterDefID + 1]     = "GIL0013"
 	
@@ -850,7 +942,7 @@ local function ApplicationStartup(self)
 	filterDefID[#filterDefID + 1]     = "GIL0012"
 	
 	filterDefDesc[#filterDefDesc + 1]     = "Filter Portal/Summon Trading"
-	filterDefFilter[#filterDefFilter + 1] = "([word=WTS] or [contains=sell] or [word=WTB] or [contains=tip] or [contains=porting] or [contains=offer]) and ([contains=summon] or [contains=port])"
+	filterDefFilter[#filterDefFilter + 1] = "([word=WTS] or [contains=sell] or [word=ride] or [word=WTB] or [contains=tip] or [contains=porting] or [contains=offer]) and ([contains=summon] or [contains=port])"	
 	filterDefActive[#filterDefActive + 1] = false
 	filterDefID[#filterDefID + 1]     = "GIL0015"
 
@@ -1027,8 +1119,9 @@ local function ApplicationStartup(self)
 			GlobalIgnoreDB.ignoreList[count] = M.Proper(GlobalIgnoreDB.ignoreList[count])
 		end
 	end
+
+	-- Update revision 1 Forever server names to revision 2 (region server names) if needed
 	
-	-- Revision 2: Forever names end in the region server ("Forever(US)") instead of the game's realm text
 	if (GlobalIgnoreDB.revision or 0) < 2 then
 		if V.wowIsForever == true then
 			for count = 1, #GlobalIgnoreDB.ignoreList do
@@ -1165,44 +1258,104 @@ local function EventHandler (self, event, sender, ...)
 			gotGroup     = false
 			groupWarning = {}
 			groupSource  = {}
+			groupNotes   = {}
 		elseif gotGroup == false and IsInGroup() then
 			gotGroup = true			
 		elseif gotGroup == true then
-			local prefix  = IsInRaid() and "raid" or "party"
-			local name    = ""
-			local doWarn  = false
-			local doType  = 0
+			local prefix     = IsInRaid() and "raid" or "party"
+			local name       = ""
+			local newIgnore  = false
+			local newNote    = false
+			local warnNotes  = GlobalIgnoreDB.noteGroupWarn == true
+			local inGroup    = {}
+			local toBlizz    = {}
 			
 			for count = 1, GetNumGroupMembers() do	
 				name = (V.wowIsForever == true) and M.GetUnitFullName(prefix..count) or GetUnitName(prefix..count, true)
 			
 				if name then
 					name = M.Proper(M.addServer(name))
+					inGroup[name] = true
+
+					if M.hasGlobalIgnored(name) > 0 then
+						toBlizz[#toBlizz + 1] = name
+					end
 					
 					if M.hasGroupWarning(name) == 0 then
 						if M.hasGlobalIgnored(name) > 0 then
-							doWarn = true
+							newIgnore = true
 							groupWarning[#groupWarning + 1]	= name
 							groupSource[#groupSource + 1]	= "Ignore"
 						elseif M.hasGuildIgnored(name) then
-							doWarn = true
+							newIgnore = true
 							groupWarning[#groupWarning + 1]	= name
 							groupSource[#groupSource + 1]	= "Guild: " .. M.GetPlayerGuild(name)
+						end
+					end
+
+					if warnNotes and name ~= V.playerName and M.hasGroupNote(name) == 0 then
+						local nIdx   = M.GIL_NoteFind(name)
+						local nEntry = nIdx and GlobalIgnoreDB.playerNotes[nIdx]
+
+						if nEntry then
+							newNote = true
+							groupNotes[#groupNotes + 1] = { name = name, note = nEntry.note or "", kos = nEntry.kos == true }
 						end
 					end
 				end
 			end
 			
-			if doWarn then
-				local nameList = ""
-				
-				for count = 1, #groupWarning do
-					nameList = nameList .. "\n" .. groupWarning[count] .. " (" .. groupSource[count] .. ")"
-				end
-				
-				M.ShowMsg(format(L["CHAT_1"], #groupWarning, nameList))
+			EnsureGroupBlizzardIgnores(toBlizz, inGroup)
 
-				M.GIL_ShowDialog({ key = "partywarn", text = L["BOX_8"], button1 = L["BOX_6"], timeout = 15 }, #groupWarning, nameList)
+			if newIgnore or newNote then
+				local body = ""
+
+				if #groupWarning > 0 then
+					local nameList = ""
+					
+					for count = 1, #groupWarning do
+						nameList = nameList .. "\n" .. groupWarning[count] .. " (" .. groupSource[count] .. ")"
+					end
+
+					if newIgnore then
+						M.ShowMsg(format(L["CHAT_1"], #groupWarning, nameList))
+					end
+
+					body = format(L["BOX_8"], #groupWarning, nameList)
+				end
+
+				if #groupNotes > 0 then
+					local noteList = ""
+
+					for count = 1, #groupNotes do
+						local n    = groupNotes[count]
+						local line = "\n" .. n.name
+
+						if n.kos then
+							line = line .. " |cffff2020(" .. L["NOTE_22"] .. ")|cff69CCF0"
+						end
+
+						if n.note ~= "" then
+							local t = n.note
+
+							if #t > 80 then t = string.sub(t, 1, 80) .. "..." end
+
+							line = line .. ": |cffffffff" .. t .. "|cff69CCF0"
+						end
+
+						noteList = noteList .. line
+					end
+
+					if newNote then
+						M.ShowMsg(format(L["CHAT_2"], #groupNotes, noteList))
+					end
+
+					local noteBody = format(L["BOX_16"], #groupNotes, noteList)
+
+					body = (body == "") and (L["BOX_15"] .. noteBody) or (body .. "\n" .. noteBody)
+				end
+
+				M.GIL_ShowDialog({ key = "partywarn", text = "%s", button1 = L["BOX_6"], timeout = 15 }, body)
 			end
 		end		
 	end
@@ -1292,12 +1445,11 @@ end
 ------------------------
 
 function M.filterComplex (filterStr, chatStr, chNumber, chName)
-	-- true=should be filtered
-	-- chatStr should be convered to all lower
 	
 	local chatData	= {}
 	local itemID	= {}
 	local spellID	= {}
+	local enchantID	= {}
 	local achieveID = {}
 	local petID     = {}
 	local talentID  = {}
@@ -1319,7 +1471,7 @@ function M.filterComplex (filterStr, chatStr, chNumber, chName)
 		pos2 = find(chatStr, "|h|r", pos1 + 9, true)
 		if not pos2 then break end
 		
-		talentID[#talentID + 1] = sub(chatStr, pos1 + 9, find(chatStr, "[", pos1 + 9, true) - 1)
+		talentID[#talentID + 1] = string.match(chatStr, "^|htalent:(%d+)", pos1)
 		
 		chatStr = sub(chatStr, 1, pos1 - 1) .. " " .. sub(chatStr, pos2 + 4, -1)
 	until false
@@ -1334,7 +1486,7 @@ function M.filterComplex (filterStr, chatStr, chNumber, chName)
 		pos3 = find(chatStr, "|r", pos2, true)
 		if not pos3 then break end
 		
-		itemID[#itemID + 1] = sub(chatStr, pos2 + 5, find(chatStr, ":", pos2 + 5) - 1)
+		itemID[#itemID + 1] = string.match(chatStr, "^item:(%d+)", pos2)
 
 		chatStr = sub(chatStr, 1, pos1 - 1) .. sub(chatStr, pos3 + 2)
 	until false
@@ -1353,7 +1505,7 @@ function M.filterComplex (filterStr, chatStr, chNumber, chName)
 		pos2 = find(chatStr, "|h|r", pos1 + 12, true)
 		if not pos2 then break end
 		
-		petID[#petID + 1] = sub(chatStr, pos1 + 12, find(chatStr, ":", pos1+13, true) - 1)
+		petID[#petID + 1] = string.match(chatStr, "^|hbattlepet:(%d+)", pos1)
 		
 		chatStr = sub(chatStr, 1, pos1 - 1) .. " " .. sub(chatStr, pos2 + 4, -1)
 	until false
@@ -1366,7 +1518,7 @@ function M.filterComplex (filterStr, chatStr, chNumber, chName)
 		pos2 = find(chatStr, "|h|r", pos1 + 8, true) or find(chatStr, "|r|h", pos1 + 8, true)
 		if not pos2 then break end
 		
-		itemID[#itemID + 1] = sub(chatStr, pos1 + 7, (find(chatStr, ":", pos1 + 7, true) or (find(chatStr, "[", pos1 + 8, true))) - 1)
+		itemID[#itemID + 1] = string.match(chatStr, "^|hitem:(%d+)", pos1)
 		
 		chatStr = sub(chatStr, 1, pos1 - 1) .. " " .. sub(chatStr, pos2 + 4, -1)	
 	until false
@@ -1378,14 +1530,23 @@ function M.filterComplex (filterStr, chatStr, chNumber, chName)
 		pos2 = find(chatStr, "|h|r", pos1 + 8, true)
 		if not pos2 then break end
 		
-		pos3 = find(chatStr, ":", pos1 + 9, true)
-		if not pos3 then break end
-		
-		spellID[#spellID + 1] = sub(chatStr, pos1 + 8, pos3 - 1, true)
+		spellID[#spellID + 1] = string.match(chatStr, "^|hspell:(%d+)", pos1)
 --		spellID[#spellID + 1] = sub(chatStr, pos1 + 8, find(chatStr, ":", pos1 + 9, true) - 1, true)
 		
 		chatStr = sub(chatStr, 1, pos1 - 1) .. " " .. sub(chatStr, pos2 + 4, -1)
 	until false
+	
+	repeat
+		pos1 = find(chatStr, "|henchant:", 1, true)
+		if not pos1 then break end
+
+		pos2 = find(chatStr, "|h|r", pos1 + 8, true)
+		if not pos2 then break end
+
+		enchantID[#enchantID + 1] = string.match(chatStr, "^|henchant:(%d+)", pos1)
+	
+		chatStr = sub(chatStr, 1, pos1 - 1) .. " " .. sub(chatStr, pos2 + 4, -1)
+	until false	
 
 	repeat
 		pos1 = find(chatStr, "|hachievement:", 1, true)
@@ -1394,7 +1555,7 @@ function M.filterComplex (filterStr, chatStr, chNumber, chName)
 		pos2 = find(chatStr, "|h|r", pos1 + 14, true)
 		if not pos2 then break end
 
-		achieveID[#achieveID + 1] = sub(chatStr, pos1 + 14, find(chatStr, ":", pos1 + 15, true) - 1, true)
+		achieveID[#achieveID + 1] = string.match(chatStr, "^|hachievement:(%d+)", pos1)
 		
 		chatStr = sub(chatStr, 1, pos1 - 1) .. " " .. sub(chatStr, pos2 + 4, -1)
 	until false
@@ -1703,6 +1864,29 @@ function M.filterComplex (filterStr, chatStr, chNumber, chName)
 									result = result .. "F"
 								end
 							end
+						elseif token == "[enchant]" then
+							if tokenData == "" then
+								if #enchantID > 0 then
+									result = result .. "T"
+								else
+									result = result .. "F"						
+								end
+							else
+								found = false
+								
+								for count = 1, #enchantID do
+									if tokenData == enchantID[count] then
+										found = true
+										break
+									end
+								end
+								
+								if found == true then
+									result = result .. "T"						
+								else
+									result = result .. "F"
+								end
+							end							
 						elseif token == "[achievement]" then
 							if tokenData == "" then
 								if #achieveID > 0 then
@@ -1766,7 +1950,7 @@ function M.filterComplex (filterStr, chatStr, chNumber, chName)
 							end
 						
 						elseif token == "[link]" then
-							if #achieveID > 0 or #spellID > 0 or #itemID > 0 or #talentID > 0 or hasJournal or hasGuild or hasTrade or hasOutfit or #petID > 0 or hasMount then
+							if #achieveID > 0 or #spellID > 0 or #enchantID > 0 or #itemID > 0 or #talentID > 0 or hasJournal or hasGuild or hasTrade or hasOutfit or #petID > 0 or hasMount then
 								result = result .. "T"
 							else
 								result = result .. "F"
@@ -1969,7 +2153,7 @@ local function chatMessageFilter (self, event, message, from, t1, t2, t3, t4, t5
 				doLoginIgnore = false
 		end
 				
-		if (doLoginIgnore == true) or (V.GIL_InSync == true and GlobalIgnoreDB.chatmsg == false) then
+		if (doLoginIgnore == true) or GetTime() < quietUntil or (V.GIL_InSync == true and GlobalIgnoreDB.chatmsg == false) then
 			if message == ERR_IGNORE_NOT_FOUND or message == ERR_FRIEND_ERROR then
 				return true
 			end
@@ -1989,7 +2173,8 @@ local function chatMessageFilter (self, event, message, from, t1, t2, t3, t4, t5
 	end
 	
 	if event == "CHAT_MSG_MONSTER_EMOTE" or event == "CHAT_MSG_MONSTER_PARTY" or event == "CHAT_MSG_MONSTER_SAY" or
-	   event == "CHAT_MSG_MONSTER_WHISPER" or event == "CHAT_MSG_MONSTER_YELL" then
+	   event == "CHAT_MSG_MONSTER_WHISPER" or event == "CHAT_MSG_MONSTER_YELL" or
+	   event == "CHAT_MSG_RAID_BOSS_EMOTE" or event == "CHAT_MSG_RAID_BOSS_WHISPER" or event == "CHAT_MSG_QUEST_BOSS_EMOTE" then
 	   
         	return (M.hasNPCIgnored(M.Proper(from, true)) > 0)
 		
@@ -2156,6 +2341,7 @@ local chatEvents = (
 		"CHAT_MSG_CHANNEL_JOIN",
 		"CHAT_MSG_CHANNEL_LEAVE",
 		"CHAT_MSG_CHANNEL_NOTICE_USER",
+		"CHAT_MSG_COMMUNITIES_CHANNEL",
 		"CHAT_MSG_EMOTE",
 		"CHAT_MSG_GUILD",
 		"CHAT_MSG_GUILD_ACHIEVEMENT",	
@@ -2169,12 +2355,16 @@ local chatEvents = (
 		"CHAT_MSG_OFFICER",
 		"CHAT_MSG_PARTY",
 		"CHAT_MSG_PARTY_LEADER",
+		"CHAT_MSG_QUEST_BOSS_EMOTE",
 		"CHAT_MSG_RAID",
+		"CHAT_MSG_RAID_BOSS_EMOTE",
+		"CHAT_MSG_RAID_BOSS_WHISPER",
 		"CHAT_MSG_RAID_LEADER",
 		"CHAT_MSG_RAID_WARNING",
 		"CHAT_MSG_SAY",
 		"CHAT_MSG_SYSTEM",
 		"CHAT_MSG_TEXT_EMOTE",
+		"CHAT_MSG_VOICE_TEXT",
 		"CHAT_MSG_WHISPER",
 		"CHAT_MSG_YELL"
 		}
@@ -2578,6 +2768,8 @@ C_FriendList.AddIgnore = function(name, noNote)
 		
 		if C_FriendList.GetNumIgnores() < maxIgnoreSize then
 			BlizzardAddIgnore(M.removeServer(name))
+		else
+			ScanGroupBlizzardIgnores()
 		end
 		
 		M.GILUpdateUI()
@@ -2662,6 +2854,7 @@ end
 C_FriendList.AddOrDelIgnore = function(name)
 	
 	--print ("DEBUG C_FriendList.AddOrDel called with: "..(name or "nil"))
+	
 	local server
 	if (not name or name == "") then
 		name = M.GetUnitFullName("target") or ""
@@ -2671,75 +2864,62 @@ C_FriendList.AddOrDelIgnore = function(name)
 	local sub  = string.sub
 	
 	-- try to resolve server if there isn't one due to Blizzard bugs
-	
-	if not find(name, "-", nil, true) then
-		local pServers = {}
-		local pServer  = ""
-		local tempName, count
-		
-		-- check group for a name
-		
+
+	if V.wowIsForever ~= true and not find(name, "-", nil, true) then
+		local pServer = ""
+		local lower   = string.lower(name)
+
+		-- check group for a name (most reliable)
+
 		if gotGroup == true then
 			local prefix = IsInRaid() and "raid" or "party"
 
-			for count = 1, GetNumGroupMembers() do	
-				tempName = (V.wowIsForever == true) and M.GetUnitFullName(prefix..count) or GetUnitName(prefix..count, true)
-			
-				if tempName then
-					if M.removeServer(tempName, true) == name then
-						pServer = M.Proper(M.getServer(tempName), "")
-						--print ("DEBUG matched name: "..name)
-						
-						if pServer ~= "" then
-							--print ("DEBUG adding possible server by group="..pServer)
-							pServers[#pServers + 1] = pServer
-						end
-					end
+			for count = 1, GetNumGroupMembers() do
+				local tempName = GetUnitName(prefix..count, true)
+
+				if tempName and string.lower(M.removeServer(tempName, true)) == lower then
+					pServer = M.Proper(M.getServer(tempName), "")
+
+					if pServer ~= "" then break end
 				end
 			end
 		end
-		
-		-- check chat history for a name
-		
-		for count = 1, 20 do
-			local frameName = "ChatFrame"..count
-			
-			if _G[frameName] then
-				local msg, pos
-			
-				for c = 1, _G[frameName].historyBuffer:GetNumElements() do
-					msg = _G[frameName].historyBuffer:GetEntryAtIndex(_G[frameName].historyBuffer:GetNumElements() - c + 1).message
-					if issecretvalue and issecretvalue(msg) then msg = "" end -- 12.0 secret chat text: string ops would error, skip entry
-					pos = find(msg, "|Hplayer:", 1, true)
-					--t = string.gsub(msg, "|", "!")
-				
-					if pos then
-						--print("RAW="..t);
-						--tempName = sub(msg, pos + 9, find(msg, ":", pos + 10, true) - 1, true)
-		                tempName = sub(msg, pos + 9, (find(msg, ":", pos + 9, true) or (find(msg, "|", pos + 10, true))) - 1)
-						
-						
-						if M.removeServer(tempName, true) == name then
-							--print ("DEBUG matched name: "..name)
-							
-							pServer = M.Proper(M.getServer(tempName), "")
-						
-							if pServer ~= "" then
-								--print("DEBUG Adding possible server name by chat="..pServer)
-								pServers[#pServers + 1] = pServer
+
+		-- check chat history for a names from newest to oldest
+
+		if pServer == "" then
+			for count = 1, 20 do
+				local buffer = _G["ChatFrame"..count] and _G["ChatFrame"..count].historyBuffer
+
+				if buffer then
+					local total = buffer:GetNumElements()
+
+					for c = total, 1, -1 do
+						local msg = buffer:GetEntryAtIndex(c).message
+
+						if issecretvalue and issecretvalue(msg) then msg = "" end -- 12.0 secret chat text: string ops would error, skip entry
+
+						if type(msg) == "string" and find(msg, "|Hplayer:", 1, true) then
+							for tempName in string.gmatch(msg, "|Hplayer:([^:|]+)") do
+								if string.lower(M.removeServer(tempName, true)) == lower then
+									pServer = M.Proper(M.getServer(tempName), "")
+
+									if pServer ~= "" then break end
+								end
 							end
 						end
+
+						if pServer ~= "" then break end
 					end
 				end
+
+				if pServer ~= "" then break end
 			end
 		end
-		
+
 		if pServer ~= "" then
 			name = name .. "-" .. pServer
 		end
-		
-		--print("FINAL="..pServer.. " name="..name)
-		--M.ShowMsg (L["ADD_4"])
 	end
 
 	if (not name or name == "") then

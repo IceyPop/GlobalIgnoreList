@@ -53,7 +53,7 @@ local function DB ()
 	return c
 end
 
-local function RebuildCounts ()
+local function RebuildCounts()
 	local c = DB()
 
 	counts, guildTotal = {}, 0
@@ -67,7 +67,7 @@ local function RebuildCounts ()
 	countsDirty = false
 end
 
-local function EnsureCounts ()
+local function CheckCounts()
 	local c = DB()
 
 	if countsDirty or (c and countsSrc ~= c.players) then
@@ -88,7 +88,7 @@ local function CleanName (text)
 	if #text > NAME_MAX then
 		text = sub(text, 1, NAME_MAX)
 
-		while #text > 0 do -- no half UTF-8 characters
+		while #text > 0 do
 			local b = string.byte(text, #text)
 
 			if b >= 128 and b < 192 then
@@ -134,7 +134,6 @@ local function AddGuildRaw (c, name, server, dateStr)
 	return gkey, true
 end
 
--- true when the player is on the Guild Ignore list (or the guild key)
 function M.hasGuildIgnored (name)
 	local c = GlobalIgnoreDB and GlobalIgnoreDB.guildIgnore
 
@@ -144,7 +143,7 @@ function M.hasGuildIgnored (name)
 end
 
 local function RemovePlayer (pkey, exempt)
-	EnsureCounts()
+	CheckCounts()
 
 	local c = DB()
 	local gkey = c and c.players[pkey]
@@ -171,9 +170,8 @@ local function RemoveGuild (gkey)
 	countsDirty = true
 end
 
--- excludes pkey from all discovery and scans (removing them from the list when they are on it)
 local function ExcludePlayer (pkey)
-	EnsureCounts()
+	CheckCounts()
 
 	local c = DB()
 
@@ -190,20 +188,12 @@ local function UnexcludePlayer (pkey)
 	if c then c.exempt[pkey] = nil end
 end
 
--- guild name and server for display: "Name" or "Name (Server)"
 local function GuildLabel (g)
 	if V.wowIsForever == true or g.server == V.serverName then return g.name end
 
 	return g.name .. " (" .. (M.prettyServer(g.server) or g.server) .. ")"
 end
 
-function M.GetPlayerGuild (name)
-	local c    = GlobalIgnoreDB and GlobalIgnoreDB.guildIgnore
-	local gkey = c and c.players and name and c.players[name]
-	local g    = gkey and c.guilds and c.guilds[gkey]
-
-	return g and GuildLabel(g) or nil
-end
 ---------------
 -- DISCOVERY --
 ---------------
@@ -292,7 +282,7 @@ end
 local function Enabled ()
 	if not GlobalIgnoreDB or GlobalIgnoreDB.guildIgnoreEnabled == false then return false end
 
-	EnsureCounts()
+	CheckCounts()
 
 	return guildTotal > 0
 end
@@ -415,7 +405,7 @@ FinishScan = function (timedOut)
 
 	if not g then return end
 
-	EnsureCounts()
+	CheckCounts()
 
 	local num   = C_FriendList.GetNumWhoResults() or 0
 	local found = 0
@@ -464,7 +454,6 @@ FinishScan = function (timedOut)
 	Refresh()
 end
 
--- must run from a click (hardware event)
 function M.GIL_GuildScan (gkey)
 	local c = DB()
 	local g = c and gkey and c.guilds[gkey]
@@ -549,7 +538,7 @@ local function AddGuild (name, server)
 
 	if not c then return nil end
 
-	EnsureCounts()
+	CheckCounts()
 
 	if guildTotal >= MAX_GUILDS then return nil end
 
@@ -591,7 +580,6 @@ function M.GIL_GuildOpen ()
 	if tab and tab.Click then tab:Click() end
 end
 
--- "/gi guild" opens the tab, "/gi guild Guild Name [@ Server]" adds a guild
 function M.GIL_GuildFromCmd (raw)
 	local rest = M.trim(tostring(raw or ""))
 
@@ -828,7 +816,7 @@ M.GIL_RegisterShareType("GUILD", {
 		local c = DB()
 		local newGuilds, newPlayers = NewItems(list)
 
-		EnsureCounts()
+		CheckCounts()
 
 		for i = 1, #newGuilds do
 			if guildTotal < MAX_GUILDS then
@@ -855,8 +843,9 @@ M.GIL_RegisterShareType("GUILD", {
 	end,
 })
 
--- gkey = one guild, nil = all guilds, withPlayers = include the discovered players
 function M.GIL_ExportGuilds (gkey, withPlayers)
+	-- gkey = one guild, nil = all guilds, withPlayers = include the discovered players
+
 	local list = Collect(gkey, withPlayers)
 
 	if #list == 0 then
@@ -890,11 +879,11 @@ function M.GIL_BuildGuildTab (MainFrame)
 	local COL_3 = 80
 	local COL_4 = 688 - COL_1 - COL_2 - COL_3
 
-	local selected = 0		-- index into view
-	local backState = 0		-- where back goes from the excluded list
+	local selected = 0
+	local backState = 0
 	local state    = 0		-- 0 = guild list, 1 = players of one guild, 2 = excluded players (all guilds)
 	local viewGuild = nil	-- guildKey while state = 1
-	local view     = {}		-- state 0=guildKeys, state 1=player keys
+	local view     = {}		-- 0 = guildKeys, 1 = player keys
 	local rows     = {}
 	local headers  = {}
 
@@ -957,7 +946,7 @@ function M.GIL_BuildGuildTab (MainFrame)
 
 		if not c then return end
 
-		EnsureCounts()
+		CheckCounts()
 
 		if state == 0 then
 			for gkey in pairs(c.guilds) do view[#view + 1] = gkey end
@@ -1156,7 +1145,6 @@ function M.GIL_BuildGuildTab (MainFrame)
 		DrawUpdate()
 	end
 
-	-- the two ways to remove a discovered player
 	local function AddRemoveItems (root, pkey)
 		root:CreateButton(L["GUILD_49"], function () DoRemove(pkey, true) end)
 		root:CreateButton(L["GUILD_50"], function () DoRemove(pkey, false) end)
@@ -1332,8 +1320,8 @@ function M.GIL_BuildGuildTab (MainFrame)
 		M.GIL_GuildScan((state == 1 and viewGuild) or (state == 0 and view[selected]) or nil)
 	end)
 
-	-- Gray out the button after a scan and count the seconds down to 1, then restore
-
+	-- Gray out the button after a scan and count the seconds down to 1, then restore the label.
+	
 	local scanCountId = 0
 
 	local function ScanCountdown (left, id)
