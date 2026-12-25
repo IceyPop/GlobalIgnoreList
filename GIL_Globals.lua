@@ -437,8 +437,8 @@ function M.GetUnitFullName (unit)
 	
 	local name, extra = UnitName(unit)
 	
-	if not name or name == "" then return nil end
 	if issecretvalue and (issecretvalue(name) or (extra ~= nil and issecretvalue(extra))) then return nil end
+	if not name or name == "" then return nil end
 	
 	if V.wowIsForever == true then
 		if extra and extra ~= "" then
