@@ -5,8 +5,7 @@
 -- I'm experimenting with moving all GUI and functions related to one thing here, rather than having a separate GUI source
 -- so I will either incorporate this into GUI or split out all the other code into their own files (chat filter, ignore, etc)
 
--- Saved data: GlobalIgnoreDB.playerNotes = { { name="Name-Server", note="", kos=false, faction="Unknown", date="08 Nov 2026" }, ... }
--- Options:    GlobalIgnoreDB.kosEnabled (default on), GlobalIgnoreDB.kosSoundKey (default "raid", "none" = chat only)
+-- Saved data: GlobalIgnoreDB.playerNotes: name="Name-Server", note="", kos=false, hideLFG=nil|true, standing=nil or "avoid", faction="Unknown", date="08 Nov 2026"
 
 local addonName, addon = ...
 local L = addon.L
@@ -77,7 +76,7 @@ end
 
 local function CleanNote (text)
 	text = tostring(text or "")
-	text = string.gsub(text, "|", "")					-- no color codes or links
+	text = string.gsub(text, "|", "")
 	text = string.gsub(text, "\r", "")
 	text = string.gsub(text, "[%c]", function (c) if c == "\n" then return c end return " " end)
 	text = M.trim(text)
@@ -85,7 +84,6 @@ local function CleanNote (text)
 	if #text > NOTE_MAX then
 		text = sub(text, 1, NOTE_MAX)
 
-		-- never leave half of a UTF-8 character at the end
 		while #text > 0 do
 			local b = byte(text, #text)
 
@@ -121,6 +119,31 @@ end
 local function FactionText (faction)
 	return (FACTION_COLORS[faction] or "|cff888888") .. FactionName(faction)
 end
+
+local STANDINGS     = { "avoid", "poor", "neutral", "good", "friend" }
+local STANDING_INFO = {
+	avoid   = { "|cffff2020", "NOTE_52" },
+	poor    = { "|cffff8040", "NOTE_53" },
+	neutral = { "|cffcccccc", "NOTE_54" },
+	good    = { "|cff80ff80", "NOTE_55" },
+	friend  = { "|cff20ff20", "NOTE_56" },
+}
+
+local function StandingRank (standing)
+	for i = 1, #STANDINGS do
+		if STANDINGS[i] == standing then return i end
+	end
+
+	return 0
+end
+
+local function StandingText (standing)
+	local info = STANDING_INFO[standing]
+
+	return info and (info[1] .. L[info[2]]) or nil
+end
+
+M.GIL_NoteStandingText = StandingText
 
 local function SortNotes ()
 	local list = NotesDB()
@@ -173,15 +196,30 @@ local function UpdateNoteFaction (unit)
 	end
 end
 
--- returns index, alreadyExisted
-local function AddNote (name, note, kos)
+local function NotesChanged ()
+	if M.GIL_LFG_Refresh then M.GIL_LFG_Refresh() end
+end
+
+local function AddNote (name, note, kos, faction)
+	-- Returns index, alreadyExisted
+
 	local key = KeyFor(name)
 
 	if not key then return nil end
 
 	local found = FindNote(key)
 
-	if found then return found, true end
+	if found then
+		-- A known faction (from the LFG tool) fills in an unknown one
+		local e = NotesDB()[found]
+
+		if faction and e and (e.faction == nil or e.faction == "Unknown") then
+			e.faction = faction
+			dirty = true
+		end
+
+		return found, true
+	end
 
 	local list = NotesDB()
 
@@ -189,7 +227,7 @@ local function AddNote (name, note, kos)
 		name = key,
 		note = CleanNote(note),
 		kos  = (kos == true),
-		faction = "Unknown",
+		faction = faction or "Unknown",
 		date = date("%d %b %Y"),
 	}
 
@@ -198,6 +236,8 @@ local function AddNote (name, note, kos)
 	UpdateNoteFaction("target")
 	UpdateNoteFaction("mouseover")
 	UpdateNoteFaction("focus")
+
+	NotesChanged()
 
 	return FindNote(key), false
 end
@@ -208,6 +248,7 @@ local function RemoveNote (idx)
 	if list[idx] then
 		table.remove(list, idx)
 		dirty = true
+		NotesChanged()
 	end
 end
 
@@ -337,7 +378,6 @@ local function CheckUnit (unit)
 end
 
 local function PlateActive (unit)
-	-- A unit we already know is listed did something (flags, damage, spell cast)
 	local entry = KosEntry(kosPlate[unit])
 
 	if entry and UnitAffectingCombat(unit) then
@@ -520,6 +560,7 @@ M.GIL_RegisterShareType("NOTE", {
 		end
 
 		SortNotes()
+		NotesChanged()
 
 		if M.GIL_NotesRefresh then M.GIL_NotesRefresh() end
 
@@ -542,7 +583,6 @@ end
 -- ADD STUFF --
 ---------------
 
--- Shows the window on the Player Notes tab and optionally opens the editor for idx.
 function M.GIL_NotesOpen (idx)
 	M.GIL_GUI()
 
@@ -580,7 +620,41 @@ function M.GIL_NoteAddUnit (unit, kos)
 	return true
 end
 
-function M.GIL_NotesAddDialog (prefill, unit)
+function M.GIL_NoteAddSpammer (name, faction)
+	local idx, existed = AddNote(name, L["NOTE_47"], false, faction)
+
+	if not idx then return false end
+
+	local entry = NotesDB()[idx]
+
+	entry.hideLFG = true
+
+	if existed and (entry.note or "") == "" then entry.note = CleanNote(L["NOTE_47"]) end
+
+	dirty = true
+	NotesChanged()
+
+	if M.GIL_NotesRefresh then M.GIL_NotesRefresh() end
+
+	return true
+end
+
+function M.GIL_NoteAddName (name, kos, faction)
+	local idx, existed = AddNote(name, "", kos, faction)
+
+	if not idx then return false end
+
+	if existed and kos then
+		NotesDB()[idx].kos = true
+		dirty = true
+	end
+
+	M.GIL_NotesOpen(idx)
+
+	return true
+end
+
+function M.GIL_NotesAddDialog (prefill, unit, kos)
 	if not prefill or prefill == "" then
 		prefill = ""
 
@@ -598,10 +672,11 @@ function M.GIL_NotesAddDialog (prefill, unit)
 		button1    = L["NOTE_3"],
 		button2    = L["BOX_5"],
 		onAccept   = function (text)
-			local idx, existed = AddNote(text, "", false)
+			local idx, existed = AddNote(text, "", kos == true)
 
 			if not idx then return end
 
+			if kos and existed then NotesDB()[idx].kos = true end
 			if unit then UpdateNoteFaction(unit) end
 
 			if existed then
@@ -700,8 +775,9 @@ function M.GIL_BuildNotesTab (MainFrame)
 	local COL_NAME      = SERVER_HIDDEN and 184 or 130
 	local COL_SERVER    = SERVER_HIDDEN and 1 or 140
 	local COL_FACTION   = 66
+	local COL_STANDING  = 72
 	local COL_KOS       = 38
-	local COL_NOTE      = 688 - COL_NAME - COL_SERVER - COL_FACTION - COL_KOS
+	local COL_NOTE      = 688 - COL_NAME - COL_SERVER - COL_FACTION - COL_STANDING - COL_KOS
 
 	local selected  = 0
 	local editIndex = 0
@@ -742,15 +818,18 @@ function M.GIL_BuildNotesTab (MainFrame)
 		return h
 	end
 
-	Header(1, L["COL_1"], COL_NAME)
+	local nameHeader = Header(1, L["COL_1"], COL_NAME)
 
 	local serverHeader = Header(2, L["COL_2"], COL_SERVER)
 
 	if SERVER_HIDDEN then serverHeader:Hide() end
 
 	Header(3, L["NOTE_36"], COL_FACTION)
-	Header(4, L["NOTE_22"], COL_KOS)
-	Header(5, L["COL_6"], COL_NOTE)
+
+	local standingHeader = Header(4, L["NOTE_50"], COL_STANDING)
+
+	Header(5, L["NOTE_22"], COL_KOS)
+	Header(6, L["COL_6"], COL_NOTE)
 
 	local ScrollFrame = CreateFrame("ScrollFrame", "GILNotesScrollFrame", ListFrame, "FauxScrollFrameTemplate")
 
@@ -769,20 +848,75 @@ function M.GIL_BuildNotesTab (MainFrame)
 	ListFrame.hint:SetPoint("TOPRIGHT", -2, 54)
 	ListFrame.hint:SetText(L["HINT_1"])
 
-	local function DrawUpdate ()
+	local filters  = { standing = "any", faction = "any", kos = "any", hide = "any" }
+	local sortBy   = "name"
+	local sortDesc = false
+	local view     = {}
+
+	local function FilterCount ()
+		local n = 0
+
+		for _, v in pairs(filters) do
+			if v ~= "any" then n = n + 1 end
+		end
+
+		return n
+	end
+
+	local function BuildView ()
 		local list = NotesDB()
 
-		FauxScrollFrame_Update(ScrollFrame, #list, K.BUTTON_TOTAL, K.BUTTON_HEIGHT)
+		view = {}
+
+		for i = 1, #list do
+			local e = list[i]
+			local s = e.standing
+
+			if (filters.standing == "any" or (filters.standing == "none" and not s) or s == filters.standing)
+				and (filters.faction == "any" or (e.faction or "Unknown") == filters.faction)
+				and (filters.kos == "any" or (filters.kos == "yes") == (e.kos == true))
+				and (filters.hide == "any" or (filters.hide == "yes") == (e.hideLFG == true))
+			then
+				view[#view + 1] = i
+			end
+		end
+
+		if sortBy == "standing" then
+			table.sort(view, function (a, b)
+				local ra, rb = StandingRank(list[a].standing), StandingRank(list[b].standing)
+
+				if ra == 0 then ra = 99 end
+				if rb == 0 then rb = 99 end
+
+				if ra ~= rb then
+					if ra == 99 or rb == 99 then return ra < rb end -- notes without a standing stay last
+
+					if sortDesc then return ra > rb end
+
+					return ra < rb
+				end
+
+				return a < b
+			end)
+		end
+	end
+
+	local function DrawUpdate (keepView)
+		local list = NotesDB()
+
+		if keepView ~= true then BuildView() end
+
+		FauxScrollFrame_Update(ScrollFrame, #view, K.BUTTON_TOTAL, K.BUTTON_HEIGHT)
 
 		if selected > #list then selected = #list end
 
-		ListFrame.infotext:SetText(format(L["NOTE_6"], #list))
+		ListFrame.infotext:SetText(format(L["NOTE_6"], #view))
 
 		local offset = FauxScrollFrame_GetOffset(ScrollFrame)
 
 		for count = 1, K.BUTTON_TOTAL do
-			local idx   = count + offset
-			local entry = list[idx]
+			local idx   = view[count + offset]
+			local entry = idx and list[idx]
 			local row   = rows[count]
 
 			if entry then
@@ -791,6 +925,7 @@ function M.GIL_BuildNotesTab (MainFrame)
 				row.name:SetText(M.removeServer(entry.name, true) or entry.name)
 				row.server:SetText(M.prettyServer(server) or server)
 				row.faction:SetText(FactionText(entry.faction))
+				row.standing:SetText(StandingText(entry.standing) or "")
 				row.kos:SetText(entry.kos and ("|cffff2020" .. L["NOTE_22"]) or "")
 				row.note:SetText(OneLine(entry.note))
 				row:SetID(idx)
@@ -809,7 +944,7 @@ function M.GIL_BuildNotesTab (MainFrame)
 	end
 
 	ScrollFrame:SetScript("OnVerticalScroll", function (self, offset)
-		FauxScrollFrame_OnVerticalScroll(self, offset, K.BUTTON_HEIGHT, DrawUpdate)
+		FauxScrollFrame_OnVerticalScroll(self, offset, K.BUTTON_HEIGHT, function () DrawUpdate(true) end)
 	end)
 
 	local function ShowState ()
@@ -822,7 +957,7 @@ function M.GIL_BuildNotesTab (MainFrame)
 		end
 	end
 
-	local EditNote		-- forward declaration
+	local EditNote
 
 	local function ToggleKOS (idx)
 		local entry = NotesDB()[idx]
@@ -849,6 +984,13 @@ function M.GIL_BuildNotesTab (MainFrame)
 
 				if e and e.name == entry.name then
 					RemoveNote(idx)
+
+					if state == 1 and editIndex == idx then
+						editIndex = 0
+						state     = 0
+						ShowState()
+					end
+
 					DrawUpdate()
 				end
 			end,
@@ -922,8 +1064,13 @@ function M.GIL_BuildNotesTab (MainFrame)
 		row.faction:SetWidth(COL_FACTION)
 		row.faction:SetJustifyH("LEFT")
 
+		row.standing = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		row.standing:SetPoint("LEFT", row.faction, "RIGHT", 0, 0)
+		row.standing:SetWidth(COL_STANDING)
+		row.standing:SetJustifyH("LEFT")
+
 		row.kos = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-		row.kos:SetPoint("LEFT", row.faction, "RIGHT", 0, 0)
+		row.kos:SetPoint("LEFT", row.standing, "RIGHT", 0, 0)
 		row.kos:SetWidth(COL_KOS)
 		row.kos:SetJustifyH("LEFT")
 
@@ -934,7 +1081,7 @@ function M.GIL_BuildNotesTab (MainFrame)
 		row.note:SetWordWrap(false)
 	end
 
-	ListFrame:SetScript("OnShow", DrawUpdate)
+	ListFrame:SetScript("OnShow", function () DrawUpdate() end)
 
 	-----------------------
 	-- ADD / SHARE MENU  --
@@ -977,6 +1124,116 @@ function M.GIL_BuildNotesTab (MainFrame)
 	shareButton:SetPoint("BOTTOMLEFT", -1, -24)
 	shareButton:SetScript("OnClick", ShareMenu)
 
+	nameHeader:SetScript("OnClick", function ()
+		sortBy = "name"
+		DrawUpdate()
+	end)
+
+	standingHeader:SetScript("OnClick", function ()
+		if sortBy == "standing" then
+			sortDesc = not sortDesc
+		else
+			sortBy   = "standing"
+			sortDesc = false
+		end
+
+		DrawUpdate()
+	end)
+
+	local filterButton = CreateFrame("Button", "GILFrameNotesFilter", ListFrame, "UIPanelButtonTemplate")
+	filterButton:SetSize(110, 22)
+	filterButton:SetPoint("LEFT", shareButton, "RIGHT", 0, 0)
+
+	local filterPanel = CreateFrame("Frame", "GILFrameNotesFilterPanel", ListFrame, "BackdropTemplate")
+	filterPanel:SetSize(240, 160)
+	filterPanel:SetPoint("BOTTOMLEFT", filterButton, "TOPLEFT", 0, 6)
+	filterPanel:SetFrameLevel(ListFrame:GetFrameLevel() + 20)
+	filterPanel:EnableMouse(true)
+	filterPanel:Hide()
+
+	if filterPanel.SetBackdrop then
+		filterPanel:SetBackdrop({
+			bgFile   = "Interface\\Tooltips\\UI-Tooltip-Background",
+			edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+			edgeSize = 16,
+			insets   = { left = 4, right = 4, top = 4, bottom = 4 },
+		})
+		filterPanel:SetBackdropColor(0, 0, 0, 0.95)
+	end
+
+	local YESNO = { { text = L["NOTE_58"], value = "any" }, { text = L["NOTE_62"], value = "yes" }, { text = L["NOTE_63"], value = "no" } }
+
+	local FILTER_DEFS = {
+		{ key = "standing", label = L["NOTE_50"], options = (function ()
+			local o = { { text = L["NOTE_58"], value = "any" }, { text = L["NOTE_40"], value = "none" } }
+
+			for i = 1, #STANDINGS do o[#o + 1] = { text = StandingText(STANDINGS[i]), value = STANDINGS[i] } end
+
+			return o
+		end)() },
+		{ key = "faction", label = L["NOTE_36"], options = {
+			{ text = L["NOTE_58"], value = "any" }, { text = FactionText("Alliance"), value = "Alliance" },
+			{ text = FactionText("Horde"), value = "Horde" }, { text = FactionText("Neutral"), value = "Neutral" },
+			{ text = FactionText("Unknown"), value = "Unknown" } } },
+		{ key = "kos",  label = L["NOTE_22"], options = YESNO },
+		{ key = "hide", label = L["NOTE_64"], options = YESNO },
+	}
+
+	local filterDrops = {}
+
+	local function UpdateFilterUI ()
+		local n = FilterCount()
+
+		filterButton:SetText(n > 0 and format(L["NOTE_60"], n) or L["NOTE_59"])
+	end
+
+	for i = 1, #FILTER_DEFS do
+		local d = FILTER_DEFS[i]
+		local y = -10 - (i - 1) * 28
+
+		local label = filterPanel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		label:SetPoint("TOPLEFT", filterPanel, "TOPLEFT", 14, y - 5)
+		label:SetText(d.label .. ":")
+
+		local drop = CreateFrame("DropdownButton", nil, filterPanel, "WowStyle1DropdownTemplate")
+		drop:SetWidth(130)
+		drop:SetPoint("TOPLEFT", filterPanel, "TOPLEFT", 90, y)
+		drop:SetupMenu(function (_, root)
+			for _, o in ipairs(d.options) do
+				root:CreateRadio(o.text,
+					function (v) return filters[d.key] == v end,
+					function (v)
+						filters[d.key] = v
+						selected = 0
+						UpdateFilterUI()
+						DrawUpdate()
+					end, o.value)
+			end
+		end)
+
+		filterDrops[i] = drop
+	end
+
+	local clearButton = CreateFrame("Button", nil, filterPanel, "UIPanelButtonTemplate")
+	clearButton:SetSize(210, 22)
+	clearButton:SetPoint("TOPLEFT", filterPanel, "TOPLEFT", 10, -10 - #FILTER_DEFS * 28 - 4)
+	clearButton:SetText(L["NOTE_61"])
+	clearButton:SetScript("OnClick", function ()
+		for k in pairs(filters) do filters[k] = "any" end
+
+		for i = 1, #filterDrops do filterDrops[i]:GenerateMenu() end
+
+		selected = 0
+		UpdateFilterUI()
+		DrawUpdate()
+	end)
+
+	filterButton:SetScript("OnClick", function ()
+		filterPanel:SetShown(not filterPanel:IsShown())
+	end)
+
+	UpdateFilterUI()
+
 	------------
 	-- EDITOR --
 	------------
@@ -992,25 +1249,21 @@ function M.GIL_BuildNotesTab (MainFrame)
 
 	local title = Edit:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 	title:SetPoint("TOPLEFT", Edit, "TOPLEFT", 24, -18)
-	title:SetWidth(400)
 	title:SetJustifyH("LEFT")
 	title:SetText(L["NOTE_7"])
 
-	local nameLabel = Edit:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	nameLabel:SetPoint("TOPLEFT", Edit, "TOPLEFT", 24, -56)
-	nameLabel:SetText(L["NOTE_8"])
-
 	local nameValue = Edit:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-	nameValue:SetPoint("LEFT", nameLabel, "RIGHT", 8, 0)
-	nameValue:SetWidth(330)
+	nameValue:SetPoint("BOTTOMLEFT", title, "BOTTOMRIGHT", 10, 1)
+	nameValue:SetWidth(300)
+	nameValue:SetTextColor(0.25, 1, 0.25)
+	nameValue:SetWordWrap(false)
 	nameValue:SetJustifyH("LEFT")
 
 	local kosCheck = CreateFrame("CheckButton", "GILFrameNotesEditKOS", Edit, "UICheckButtonTemplate")
-	kosCheck:SetPoint("TOPLEFT", Edit, "TOPLEFT", 18, -80)
+	kosCheck:SetPoint("TOPLEFT", Edit, "TOPLEFT", 18, -74)
 	_G[kosCheck:GetName() .. "Text"]:SetText(L["NOTE_9"])
 	_G[kosCheck:GetName() .. "Text"]:SetFontObject("GameFontHighlight")
 
-	-- small Help button to the right of the checkbox text (same look as the chat filter editor)
 	local kosHelp = CreateFrame("Button", "GILFrameNotesEditKOSHelp", Edit, "UIPanelButtonTemplate")
 	kosHelp:SetSize(38, 18)
 	kosHelp:SetNormalFontObject("GameFontNormalSmall")
@@ -1024,13 +1277,18 @@ function M.GIL_BuildNotesTab (MainFrame)
 	end)
 	kosHelp:SetScript("OnLeave", function () GameTooltip:Hide() end)
 
+	local hideCheck = CreateFrame("CheckButton", "GILFrameNotesEditHideLFG", Edit, "UICheckButtonTemplate")
+	hideCheck:SetPoint("TOPLEFT", Edit, "TOPLEFT", 18, -46)
+	_G[hideCheck:GetName() .. "Text"]:SetText(L["NOTE_46"])
+	_G[hideCheck:GetName() .. "Text"]:SetFontObject("GameFontHighlight")
+
 	local noteLabel = Edit:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	noteLabel:SetPoint("TOPLEFT", Edit, "TOPLEFT", 24, -122)
+	noteLabel:SetPoint("TOPLEFT", Edit, "TOPLEFT", 24, -108)
 	noteLabel:SetText(L["NOTE_10"])
 
 	local noteBox = CreateFrame("ScrollFrame", "GILFrameNotesEditNote", Edit, "InputScrollFrameTemplate")
 	noteBox:SetPoint("TOPLEFT", noteLabel, "BOTTOMLEFT", 6, -8)
-	noteBox:SetSize(618, 130)
+	noteBox:SetSize(618, 144)
 	noteBox.EditBox:SetAutoFocus(true)
 	noteBox.EditBox:SetMaxLetters(NOTE_MAX)
 	noteBox.EditBox:SetWidth(570)
@@ -1039,25 +1297,45 @@ function M.GIL_BuildNotesTab (MainFrame)
 
 	local FACTION_ORDER = { "Unknown", "Alliance", "Horde", "Neutral" }
 	local editFaction   = "Unknown"
+	local editStanding  = nil
 
-	local factionButton = CreateFrame("Button", "GILFrameNotesEditFaction", Edit, "UIPanelButtonTemplate")
-	factionButton:SetSize(170, 22)
-	factionButton:SetPoint("TOPRIGHT", Edit, "TOPRIGHT", -24, -52)
+	local function EditDropdown (name, label, y, options, isSelected, onSelect)
+		local drop = CreateFrame("DropdownButton", name, Edit, "WowStyle1DropdownTemplate")
 
-	local function UpdateFactionButton ()
-		factionButton:SetText(format(L["NOTE_37"], FactionName(editFaction)))
+		drop:SetWidth(130)
+		drop:SetPoint("TOPRIGHT", Edit, "TOPRIGHT", -24, y)
+		drop:SetupMenu(function (_, root)
+			for i = 1, #options do
+				root:CreateRadio(options[i].text, isSelected, onSelect, options[i].value)
+			end
+		end)
+
+		local text = Edit:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+		text:SetPoint("RIGHT", drop, "LEFT", -8, 0)
+		text:SetText(label .. ":")
+
+		return drop
 	end
 
-	factionButton:SetScript("OnClick", function ()
-		for i = 1, #FACTION_ORDER do
-			if FACTION_ORDER[i] == editFaction then
-				editFaction = FACTION_ORDER[(i % #FACTION_ORDER) + 1]
-				break
-			end
-		end
+	local factionOptions = {}
 
-		UpdateFactionButton()
-	end)
+	for i = 1, #FACTION_ORDER do
+		factionOptions[i] = { text = FactionText(FACTION_ORDER[i]), value = FACTION_ORDER[i] }
+	end
+
+	local standingOptions = { { text = L["NOTE_40"], value = "none" } }
+
+	for i = 1, #STANDINGS do
+		standingOptions[#standingOptions + 1] = { text = StandingText(STANDINGS[i]), value = STANDINGS[i] }
+	end
+
+	local factionDrop = EditDropdown("GILFrameNotesEditFaction", L["NOTE_36"], -14, factionOptions,
+		function (v) return editFaction == v end,
+		function (v) editFaction = v end)
+
+	local standingDrop = EditDropdown("GILFrameNotesEditStanding", L["NOTE_50"], -44, standingOptions,
+		function (v) return (editStanding or "none") == v end,
+		function (v) editStanding = (v ~= "none") and v or nil end)
 
 	local cancelButton = CreateFrame("Button", "GILFrameNotesEditCancel", Edit, "UIPanelButtonTemplate")
 	cancelButton:SetSize(110, 22)
@@ -1067,6 +1345,14 @@ function M.GIL_BuildNotesTab (MainFrame)
 		editIndex = 0
 		state     = 0
 		ShowState()
+	end)
+
+	local deleteButton = CreateFrame("Button", "GILFrameNotesEditDelete", Edit, "UIPanelButtonTemplate")
+	deleteButton:SetSize(110, 22)
+	deleteButton:SetText(L["NOTE_4"])
+	deleteButton:SetPoint("BOTTOMLEFT", 1, -24)
+	deleteButton:SetScript("OnClick", function ()
+		if editIndex > 0 then ConfirmRemove(editIndex) end
 	end)
 
 	local saveButton = CreateFrame("Button", "GILFrameNotesEditSave", Edit, "UIPanelButtonTemplate")
@@ -1079,8 +1365,11 @@ function M.GIL_BuildNotesTab (MainFrame)
 		if entry then
 			entry.note = CleanNote(noteBox.EditBox:GetText())
 			entry.kos  = (kosCheck:GetChecked() == true)
+			entry.hideLFG = (hideCheck:GetChecked() == true) or nil
 			entry.faction = editFaction
+			entry.standing = editStanding
 			dirty = true
+			NotesChanged()
 		end
 
 		editIndex = 0
@@ -1107,8 +1396,11 @@ function M.GIL_BuildNotesTab (MainFrame)
 
 		nameValue:SetText(shownName)
 		kosCheck:SetChecked(entry.kos == true)
+		hideCheck:SetChecked(entry.hideLFG == true)
 		editFaction = entry.faction or "Unknown"
-		UpdateFactionButton()
+		editStanding = (StandingRank(entry.standing) > 0) and entry.standing or nil
+		factionDrop:GenerateMenu()
+		standingDrop:GenerateMenu()
 		noteBox.EditBox:SetText(entry.note or "")
 
 		ShowState()

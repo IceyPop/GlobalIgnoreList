@@ -258,8 +258,9 @@ end
 
 local FILTER_VERSION = 1
 
--- list = array { desc=, filter=, active= }
 local function EncodeFilters (list)
+	-- list = array { desc=, filter=, active= }
+
 	local parts = { #list .. ";" }
 
 	for i = 1, #list do
