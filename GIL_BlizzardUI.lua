@@ -617,8 +617,13 @@ function M.GIL_UnitMenuPlayer (owner, root, contextData)
 		text = L["RCM_6"]
 	end
 
-	root:CreateDivider()
-	root:CreateTitle("Global Ignore Menu")
+	-- In combat, a title or divider from an addon prints "Interface action failed because of an AddOn"
+
+	if not InCombatLockdown() then
+		root:CreateDivider()
+		root:CreateTitle("Global Ignore Menu")
+	end
+
 	root:CreateButton(text,
 		function(owner, root, contextData)
 			C_FriendList.AddOrDelIgnore(M.addServer(target))
