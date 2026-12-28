@@ -2926,26 +2926,31 @@ local function GILInsertLink (text)
 	return false
 end
 
-Blizzard_ChatEdit_InsertLink = ChatEdit_InsertLink
+-- Hook Blizzard's function instead of replacing it. A replaced InsertLink makes every link in the
+-- chat box count as addon text, and the game then blocks the message while addon chat is
+-- restricted (in battlegrounds for example)
 
-function ChatEdit_InsertLink (text)
+local lastLinkText, lastLinkTime
 
-	if GILInsertLink(text) then return true end
+local function OnInsertLink (text)
+	local now = GetTime()
 
-	return Blizzard_ChatEdit_InsertLink(text)
+	-- One click can reach both hooks if one of the two functions calls the other
+	if text == lastLinkText and now == lastLinkTime then return end
+
+	lastLinkText, lastLinkTime = text, now
+
+	GILInsertLink(text)
 end
 
--- Newer clients call ChatFrameUtil.InsertLink directly instead of the global above
-
 if ChatFrameUtil and type(ChatFrameUtil.InsertLink) == "function" then
-	local Blizzard_InsertLink = ChatFrameUtil.InsertLink
+	hooksecurefunc(ChatFrameUtil, "InsertLink", OnInsertLink)
+end
 
-	ChatFrameUtil.InsertLink = function (text, ...)
+-- The older name, still used by some addons
 
-		if GILInsertLink(text) then return true end
-
-		return Blizzard_InsertLink(text, ...)
-	end
+if type(ChatEdit_InsertLink) == "function" then
+	hooksecurefunc("ChatEdit_InsertLink", OnInsertLink)
 end
 
 -- Puts text straight into the filter test box (the clipboard can't carry link codes), false if the editor is closed
