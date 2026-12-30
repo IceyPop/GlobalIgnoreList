@@ -617,8 +617,10 @@ function M.GIL_UnitMenuPlayer (owner, root, contextData)
 		text = L["RCM_6"]
 	end
 
-	root:CreateDivider()
-	root:CreateTitle("Global Ignore Menu")
+	if not InCombatLockdown() then
+		root:CreateDivider()
+		root:CreateTitle("Global Ignore Menu")
+	end
 	root:CreateButton(text,
 		function(owner, root, contextData)
 			C_FriendList.AddOrDelIgnore(M.addServer(target))

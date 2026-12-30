@@ -2742,9 +2742,7 @@ C_FriendList.AddIgnore = function(name, noNote)
 	local tmp = M.removeServer(name, true)
 	if (tmp == "") or (tmp == _G.UNKNOWN) then return end
 	
-	local playerName = M.GetUnitFullName("player") or UnitName("player")
-		
-	if M.Proper(M.addServer(playerName), V.wowIsForever == true) ~= name then
+	if M.Proper(V.playerName, V.wowIsForever == true) ~= name then
 	
 		local index = M.hasGlobalIgnored(name)
 	

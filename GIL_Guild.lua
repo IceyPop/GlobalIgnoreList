@@ -188,7 +188,12 @@ local function UnexcludePlayer (pkey)
 	if c then c.exempt[pkey] = nil end
 end
 
-local function GuildLabel (g)
+function M.GetPlayerGuild (name)
+	local c = GlobalIgnoreDB and GlobalIgnoreDB.guildIgnore
+	local g = c and c.players and c.guilds and c.guilds[c.players[name]]
+
+	if not g then return "" end
+
 	if V.wowIsForever == true or g.server == V.serverName then return g.name end
 
 	return g.name .. " (" .. (M.prettyServer(g.server) or g.server) .. ")"

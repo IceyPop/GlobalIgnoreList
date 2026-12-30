@@ -1,5 +1,11 @@
 => VERSION HISTORY
 
+=> 12.1.7.10
+
+Accidentally had the old 12.1.7.8 version of the GIL_Guild.lua file in the last release which was causing some crashing.  When I was copying files over I must have accidentally not selected that file.  Thank you to the multiple people who reported the weird behavior when it groups.
+
+Removed the GIL title and divider on unit menu right click when in combat as it was causing some taint.  Thank you to boktai1000 for submitting the issue and diagnosing the fix for this.
+
 => 12.1.7.9
 
 Unified the code across all current WoW versions!  This means the old ERA people finally get all the bells and whistles that have been added over the years too, and I have added a ton of new quality of life things to this release!
