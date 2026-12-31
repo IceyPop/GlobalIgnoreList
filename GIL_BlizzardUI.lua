@@ -298,7 +298,7 @@ function M.GIL_LFG_Update (self, refresh)
 		fs:SetWidth(0)
 		fs:SetJustifyH("RIGHT")
 		--fs:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -12, 6)
-		fs:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -12, 0)
+		fs:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -12, self.PlaystyleLabel and 10 or 0) -- Forever: next to the playstyle
 		fs:Show()
 		
 	elseif self.GILWarn then
