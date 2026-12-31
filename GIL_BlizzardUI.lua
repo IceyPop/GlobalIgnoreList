@@ -39,14 +39,8 @@ function M.GIL_LFG_Refresh()
 	wipe(lfgCache)
 
 	if V.lfgToolType == "browse" then
-		local sb	= LFGBrowseFrame and LFGBrowseFrame:IsShown() and LFGBrowseFrame.ScrollBox
-		local f		= LFGBrowseFrame
-
-		if f and f:IsShown() then
-			for _, fn in ipairs({ "UpdateResultList", "UpdateResults" }) do
-				if type(f[fn]) == "function" then f[fn](f) break end
-			end
-		end
+		-- Only redraw the rows, rebuilding Blizzard's list from here would taint it
+		local sb = LFGBrowseFrame and LFGBrowseFrame:IsShown() and LFGBrowseFrame.ScrollBox
 
 		if sb and sb.ForEachFrame then sb:ForEachFrame(function (row) M.GIL_LFG_Update(row, true) end) end
 
@@ -248,6 +242,8 @@ local function LFGLeaderIgnored (info)
 	return M.hasGlobalIgnored(leader) > 0 or (M.hasGuildIgnored(leader) and true or false)
 end
 
+local LFGShouldHide
+
 function M.GIL_LFG_Update (self, refresh)
 	-- Refresh is true when called from our own redraw
 
@@ -260,6 +256,11 @@ function M.GIL_LFG_Update (self, refresh)
 	end
 
 	if not self.resultID or not C_LFGList.HasSearchResultInfo(self.resultID) then return end
+
+	-- Hide the row here, removing the entry from Blizzard's list would taint it and block its next search
+	if V.lfgToolType == "browse" then
+		self:SetShown(not LFGShouldHide(self.resultID, GlobalIgnoreDB.lfgHideIgnored == true))
+	end
 
 	local hits, notes = LFGGroupHits(self.resultID)
 
@@ -500,7 +501,7 @@ local function LFGLeaderSpammer (info)
 	return idx ~= nil and notes[idx] ~= nil and notes[idx].hideLFG == true
 end
 
-local function LFGShouldHide (resultID, hideIgnored)
+LFGShouldHide = function (resultID, hideIgnored)
 	local info = C_LFGList.GetSearchResultInfo(resultID)
 
 	return (hideIgnored and LFGLeaderIgnored(info)) or LFGLeaderSpammer(info)
@@ -696,7 +697,7 @@ function M.GIL_HookFunctions()
 		local update, leave, sort, tip, tipFunc
 
 		if V.lfgToolType == "browse" then
-			update, leave, sort = "LFGBrowseSearchEntry_Update", "LFGBrowseSearchEntry_OnLeave", "LFGBrowseUtil_SortSearchResults"
+			update, leave = "LFGBrowseSearchEntry_Update", "LFGBrowseSearchEntry_OnLeave"
 			tip     = "LFGBrowseSearchEntryTooltip_UpdateAndShow"
 			tipFunc = M.GIL_LFG_Tooltip -- (tooltip, resultID)
 		else
