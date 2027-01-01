@@ -705,12 +705,21 @@ function M.GIL_HookFunctions()
 			tipFunc = function (entry) M.GIL_LFG_Tooltip(GameTooltip, entry.resultID) end
 		end
 
-		if update and type(_G[update]) == "function" then hooksecurefunc(update, M.GIL_LFG_Update) end
-		if sort   and type(_G[sort])   == "function" then hooksecurefunc(sort,   M.GIL_LFG_Filter) end
-		if tip    and type(_G[tip])    == "function" then hooksecurefunc(tip,    tipFunc) end
+		local function HookLFG()
+			if update and type(_G[update]) == "function" then hooksecurefunc(update, M.GIL_LFG_Update) end
+			if sort   and type(_G[sort])   == "function" then hooksecurefunc(sort,   M.GIL_LFG_Filter) end
+			if tip    and type(_G[tip])    == "function" then hooksecurefunc(tip,    tipFunc) end
 
-		if leave and type(_G[leave]) == "function" then
-			hooksecurefunc(leave, function () if GILLFGTooltip then GILLFGTooltip:Hide() end end)
+			if leave and type(_G[leave]) == "function" then
+				hooksecurefunc(leave, function () if GILLFGTooltip then GILLFGTooltip:Hide() end end)
+			end
+		end
+
+		if V.lfgToolType == "browse" and not _G[update] then
+			-- The game loads this tool on demand, after a login that can be later than our startup
+			EventUtil.ContinueOnAddOnLoaded("Blizzard_GroupFinder_VanillaStyle", HookLFG)
+		else
+			HookLFG()
 		end
 	end
 
