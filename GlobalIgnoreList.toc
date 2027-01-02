@@ -18,3 +18,4 @@ GIL_Notes.lua
 GIL_Guild.lua
 GIL_BlizzardUI.lua
 GlobalIgnoreList.lua
+GIL_API.lua
