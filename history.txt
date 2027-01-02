@@ -12,6 +12,8 @@ Moved the "group contains ignored players or player notes" label in LFG tool up 
 
 In Blizzard's constant efforts to break my addon, hiding groups from LFG is now blocked.  As a result the option for ignored players and for player notes with the "hide in LFG" is now changed to "Dim" similar to how a group looks when its delisted.  You'll still have all the info you need to make decisions, but GIL can no longer completely prevent them from showing at all.  Thank you to boktai1000 / DomDashSix for submitting this issue and for providing an idea for a workaround that led me towards this result.
 
+Added updated Russian translation by ZamestoTV!  Thank you so much!
+
 => 12.1.7.9
 
 Unified the code across all current WoW versions!  This means the old ERA people finally get all the bells and whistles that have been added over the years too, and I have added a ton of new quality of life things to this release!
