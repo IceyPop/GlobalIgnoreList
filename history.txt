@@ -6,6 +6,12 @@ Accidentally had the old 12.1.7.8 version of the GIL_Guild.lua file in the last 
 
 Removed the GIL title and divider on unit menu right click when in combat as it was causing some taint.  Thank you to boktai1000 / DomDashSix for submitting the issue and diagnosing the fix for this!
 
+Fixed a scenario where the LFG tool may not be loaded when Global Ignore is loaded which would cause the hooking of some LFG events to break.  Thank you to boktai1000 / DomDashSix for submitting!
+
+Moved the "group contains ignored players or player notes" label in LFG tool up 10 pixels in Forever after getting caught being lazy when I consolidated retail/classic versions! :)  Thank you to boktai1000 / DomDashSix for submitting!
+
+In Blizzard's constant efforts to break my addon, hiding groups from LFG is now blocked.  As a result the option for ignored players and for player notes with the "hide in LFG" is now changed to "Dim" similar to how a group looks when its delisted.  You'll still have all the info you need to make decisions, but GIL can no longer completely prevent them from showing at all.  Thank you to boktai1000 / DomDashSix for submitting this issue and for providing an idea for a workaround that led me towards this result.
+
 => 12.1.7.9
 
 Unified the code across all current WoW versions!  This means the old ERA people finally get all the bells and whistles that have been added over the years too, and I have added a ton of new quality of life things to this release!

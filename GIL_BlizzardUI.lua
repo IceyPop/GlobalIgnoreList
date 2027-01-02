@@ -38,29 +38,15 @@ end
 function M.GIL_LFG_Refresh()
 	wipe(lfgCache)
 
+	local sb
+
 	if V.lfgToolType == "browse" then
-		local sb	= LFGBrowseFrame and LFGBrowseFrame:IsShown() and LFGBrowseFrame.ScrollBox
-		local f		= LFGBrowseFrame
-
-		if f and f:IsShown() then
-			for _, fn in ipairs({ "UpdateResultList", "UpdateResults" }) do
-				if type(f[fn]) == "function" then f[fn](f) break end
-			end
-		end
-
-		if sb and sb.ForEachFrame then sb:ForEachFrame(function (row) M.GIL_LFG_Update(row, true) end) end
-
-		return
+		sb = LFGBrowseFrame and LFGBrowseFrame:IsShown() and LFGBrowseFrame.ScrollBox
+	else
+		sb = LFGListFrame and LFGListFrame.SearchPanel and LFGListFrame.SearchPanel:IsShown() and LFGListFrame.SearchPanel.ScrollBox
 	end
 
-	if LFGListFrame and LFGListFrame.SearchPanel ~= nil and LFGListFrame.SearchPanel:IsShown()
-		and type(LFGListSearchPanel_UpdateResults) == "function" then
-		if type(LFGListSearchPanel_UpdateResultList) == "function" then
-			LFGListSearchPanel_UpdateResultList(LFGListFrame.SearchPanel)
-		end
-
-		LFGListSearchPanel_UpdateResults(LFGListFrame.SearchPanel)
-	end
+	if sb and sb.ForEachFrame then sb:ForEachFrame(function (row) M.GIL_LFG_Update(row, true) end) end
 end
 
 local function LFGGroupHits (resultID)
@@ -184,8 +170,9 @@ local function LFGSelected()
 	if sel and C_LFGList.HasSearchResultInfo(sel) then return sel end
 end
 
--- Follow the Send Message button, Blizzard enables it only while a group is selected
 LFGUpdateButton = function ()
+	-- Follow the Send Message button, Blizzard enables it only while a group is selected
+	
 	local b = V.lfgButton
 
 	if not b then return end
@@ -200,7 +187,7 @@ LFGUpdateButton = function ()
 end
 
 local function LFGCreateButton()
-	-- Addd GIL button to UI for clients that can't support right click menu without potential taint
+	-- Add GIL button to UI for clients that can't support right click menu without potential taint
 	
 	if V.lfgButton or V.lfgToolType ~= "browse" then return end
 
@@ -237,7 +224,6 @@ local function LFGCreateButton()
 	LFGUpdateButton()
 end
 
--- Is the group leader ignored (global or guild ignore)?
 local function LFGLeaderIgnored (info)
 	local leader = info and info.leaderName
 
@@ -247,6 +233,8 @@ local function LFGLeaderIgnored (info)
 
 	return M.hasGlobalIgnored(leader) > 0 or (M.hasGuildIgnored(leader) and true or false)
 end
+
+local LFGShouldHide
 
 function M.GIL_LFG_Update (self, refresh)
 	-- Refresh is true when called from our own redraw
@@ -258,12 +246,14 @@ function M.GIL_LFG_Update (self, refresh)
 		self.GILClick = true
 		self:HookScript("OnClick", M.GIL_LFG_RowClick)
 	end
+	
+	local dim = self.resultID and C_LFGList.HasSearchResultInfo(self.resultID) and LFGShouldHide(self.resultID, GlobalIgnoreDB.lfgHideIgnored == true)
+
+	self:SetAlpha(dim and 0.4 or 1)
 
 	if not self.resultID or not C_LFGList.HasSearchResultInfo(self.resultID) then return end
 
 	local hits, notes = LFGGroupHits(self.resultID)
-
-	-- Blizzard resets the name color on every update, so only the ignored leaders need coloring
 	
 	if self.Name and LFGLeaderIgnored(C_LFGList.GetSearchResultInfo(self.resultID)) then
 		if not self.GILRed then
@@ -291,16 +281,18 @@ function M.GIL_LFG_Update (self, refresh)
 		local c = ChatTypeInfo and ChatTypeInfo["SYSTEM"]
 
 		fs:SetTextColor(c and c.r or 1, c and c.g or 1, c and c.b or 0)
-
-		-- May need some version specific adjustments here
-		
 		fs:ClearAllPoints()
 		fs:SetWidth(0)
 		fs:SetJustifyH("RIGHT")
-		--fs:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -12, 6)
-		fs:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -12, 0)
+
+		local offsetY = 0
+
+		if V.wowIsForever == true then offsetY = 10 end
+		if V.wowIsRetail  == true then offsetY = 6 end
+
+		fs:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -12, offsetY)
 		fs:Show()
-		
+
 	elseif self.GILWarn then
 		self.GILWarn:Hide()
 	end
@@ -327,8 +319,8 @@ local function GetGILTip (parent)
 	return gilTip
 end
 
-local TIP_WRAP_WIDTH = 300
-local TIP_INDENT      = "   "
+local TIP_WRAP_WIDTH	= 300
+local TIP_INDENT		= "   "
 local measure
 
 local function WrapNote (tip, text)
@@ -500,37 +492,10 @@ local function LFGLeaderSpammer (info)
 	return idx ~= nil and notes[idx] ~= nil and notes[idx].hideLFG == true
 end
 
-local function LFGShouldHide (resultID, hideIgnored)
+LFGShouldHide = function (resultID, hideIgnored)
 	local info = C_LFGList.GetSearchResultInfo(resultID)
 
 	return (hideIgnored and LFGLeaderIgnored(info)) or LFGLeaderSpammer(info)
-end
-
-function M.GIL_LFG_Filter (results)
-	-- Runs after Blizzard sorts the results, removing entries here removes from list
-
-	if type(results) ~= "table" then return end
-
-	local hideIgnored = GlobalIgnoreDB.lfgHideIgnored == true
-	local notes       = GlobalIgnoreDB.playerNotes
-
-	if not hideIgnored and (not notes or #notes == 0) then return end
-
-	local total = #results
-	local kept  = 0
-
-	for i = 1, total do
-		local id = results[i]
-
-		if not LFGShouldHide(id, hideIgnored) then
-			kept = kept + 1
-			results[kept] = id
-		end
-	end
-
-	for i = total, kept + 1, -1 do
-		results[i] = nil
-	end
 end
 
 function M.GIL_LFG_ApplicantMenu(owner, root, contextData)
@@ -693,24 +658,39 @@ function M.GIL_HookFunctions()
 	local hasMenu = Menu ~= nil and Menu.ModifyMenu ~= nil
 	
 	if GlobalIgnoreDB.useLFGHacks == true then
-		local update, leave, sort, tip, tipFunc
+		local update, leave, tip, tipFunc
 
 		if V.lfgToolType == "browse" then
-			update, leave, sort = "LFGBrowseSearchEntry_Update", "LFGBrowseSearchEntry_OnLeave", "LFGBrowseUtil_SortSearchResults"
+			update, leave = "LFGBrowseSearchEntry_Update", "LFGBrowseSearchEntry_OnLeave"
 			tip     = "LFGBrowseSearchEntryTooltip_UpdateAndShow"
 			tipFunc = M.GIL_LFG_Tooltip -- (tooltip, resultID)
 		else
-			update, leave, sort = "LFGListSearchEntry_Update", "LFGListSearchEntry_OnLeave", "LFGListUtil_SortSearchResults"
+			update, leave = "LFGListSearchEntry_Update", "LFGListSearchEntry_OnLeave"
 			tip     = "LFGListSearchEntry_OnEnter"
-			tipFunc = function (entry) M.GIL_LFG_Tooltip(GameTooltip, entry.resultID) end
+			tipFunc = function(entry) M.GIL_LFG_Tooltip(GameTooltip, entry.resultID) end
 		end
 
-		if update and type(_G[update]) == "function" then hooksecurefunc(update, M.GIL_LFG_Update) end
-		if sort   and type(_G[sort])   == "function" then hooksecurefunc(sort,   M.GIL_LFG_Filter) end
-		if tip    and type(_G[tip])    == "function" then hooksecurefunc(tip,    tipFunc) end
+		local function HookLFG()
+			if type(_G[update]) ~= "function" then return false end
 
-		if leave and type(_G[leave]) == "function" then
-			hooksecurefunc(leave, function () if GILLFGTooltip then GILLFGTooltip:Hide() end end)
+			hooksecurefunc(update, M.GIL_LFG_Update)
+
+			if tip  and type(_G[tip])  == "function" then hooksecurefunc(tip,  tipFunc) end
+
+			if leave and type(_G[leave]) == "function" then
+				hooksecurefunc(leave, function() if GILLFGTooltip then GILLFGTooltip:Hide() end end)
+			end
+
+			return true
+		end
+
+		if not HookLFG() then
+			local waiter = CreateFrame("Frame")
+
+			waiter:RegisterEvent("ADDON_LOADED")
+			waiter:SetScript("OnEvent", function (self)
+				if HookLFG() then self:UnregisterEvent("ADDON_LOADED") end
+			end)
 		end
 	end
 
